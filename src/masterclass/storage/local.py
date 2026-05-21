@@ -35,6 +35,19 @@ class LocalObjectStorage(ObjectStorage):
     def read_bytes(self, key: str) -> bytes:
         return self._path(key).read_bytes()
 
+    def size(self, key: str) -> int:
+        path = self._path(key)
+        if not path.exists():
+            raise FileNotFoundError(key)
+        return path.stat().st_size
+
+    def read_range(self, key: str, *, offset: int, length: int) -> bytes:
+        if offset < 0 or length < 0:
+            raise ValueError("offset and length must be non-negative")
+        with self._path(key).open("rb") as handle:
+            handle.seek(offset)
+            return handle.read(length)
+
     def read_to_file(self, key: str, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(self._path(key), target)

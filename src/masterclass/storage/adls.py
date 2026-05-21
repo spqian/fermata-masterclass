@@ -63,6 +63,26 @@ class AdlsObjectStorage(ObjectStorage):
         except Exception as exc:
             raise self._translate_not_found(exc, key) from exc
 
+    def size(self, key: str) -> int:
+        key = self._validate_key(key)
+        try:
+            return int(self._fs.get_file_client(key).get_file_properties().size)
+        except Exception as exc:
+            raise self._translate_not_found(exc, key) from exc
+
+    def read_range(self, key: str, *, offset: int, length: int) -> bytes:
+        if offset < 0 or length < 0:
+            raise ValueError("offset and length must be non-negative")
+        key = self._validate_key(key)
+        try:
+            return (
+                self._fs.get_file_client(key)
+                .download_file(offset=offset, length=length)
+                .readall()
+            )
+        except Exception as exc:
+            raise self._translate_not_found(exc, key) from exc
+
     def read_to_file(self, key: str, path: Path) -> None:
         key = self._validate_key(key)
         path.parent.mkdir(parents=True, exist_ok=True)

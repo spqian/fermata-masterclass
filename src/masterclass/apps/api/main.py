@@ -1381,8 +1381,12 @@ def create_app():
         return payload
 
     @app.get("/lessons/{session_id}/video")
-    def lesson_video(session_id: str, ctx: TenantContext = Depends(tenant_from_header)):
-        from fastapi.responses import FileResponse
+    def lesson_video(
+        session_id: str,
+        request: Request,
+        ctx: TenantContext = Depends(tenant_from_header),
+    ):
+        from fastapi.responses import FileResponse, Response
         try:
             manifest = store.load_by_id(ctx, session_id)
             _require_lesson_kind(manifest)
@@ -1391,12 +1395,62 @@ def create_app():
         video_key = manifest.artifacts.get("input/source_video")
         if not video_key:
             raise HTTPException(status_code=404, detail="lesson has no source video")
-        if not isinstance(storage, LocalObjectStorage):
-            raise HTTPException(status_code=501, detail="streaming video requires local storage backend in this build")
-        path = storage.resolve_local_path(video_key)
-        if not path.exists():
+        if not storage.exists(video_key):
             raise HTTPException(status_code=404, detail="video file missing")
-        return FileResponse(str(path), media_type="video/mp4")
+
+        # Local backend: hand the file to Starlette's FileResponse, which already
+        # implements byte-range serving natively (mmap + sendfile when possible).
+        if isinstance(storage, LocalObjectStorage):
+            return FileResponse(str(storage.resolve_local_path(video_key)), media_type="video/mp4")
+
+        # Remote (ADLS): proxy with HTTP Range support so the <video> element
+        # can seek and so we don't pull the whole MP4 into memory.
+        try:
+            total = storage.size(video_key)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="video file missing") from exc
+
+        range_header = request.headers.get("range") or request.headers.get("Range")
+        if range_header:
+            match = re.match(r"^\s*bytes=(\d+)-(\d*)\s*$", range_header)
+            if not match:
+                return Response(
+                    status_code=416,
+                    headers={"Content-Range": f"bytes */{total}"},
+                )
+            start = int(match.group(1))
+            end = int(match.group(2)) if match.group(2) else total - 1
+            end = min(end, total - 1)
+            if start > end or start >= total:
+                return Response(
+                    status_code=416,
+                    headers={"Content-Range": f"bytes */{total}"},
+                )
+            length = end - start + 1
+            chunk = storage.read_range(video_key, offset=start, length=length)
+            return Response(
+                content=chunk,
+                status_code=206,
+                media_type="video/mp4",
+                headers={
+                    "Content-Range": f"bytes {start}-{end}/{total}",
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": str(length),
+                    "Cache-Control": "private, max-age=3600",
+                },
+            )
+
+        # No Range header — return the full body (rare for <video>, but support it).
+        body = storage.read_bytes(video_key)
+        return Response(
+            content=body,
+            media_type="video/mp4",
+            headers={
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(total),
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
 
     @app.get("/lessons/{session_id}/score-page/{page}")
     def lesson_score_page(

@@ -21,6 +21,26 @@ class ObjectStorage(ABC):
     def read_bytes(self, key: str) -> bytes:
         raise NotImplementedError
 
+    def size(self, key: str) -> int:
+        """Return the size of the object at ``key`` in bytes.
+
+        Default falls back to ``read_bytes`` for backends that don't expose
+        size cheaply. Subclasses should override with a HEAD-style call.
+        """
+        return len(self.read_bytes(key))
+
+    def read_range(self, key: str, *, offset: int, length: int) -> bytes:
+        """Read ``length`` bytes starting at ``offset``.
+
+        Default implementation reads the whole object and slices; subclasses
+        should override with a native range read to support HTTP Range
+        streaming without pulling the full payload through memory.
+        """
+        if offset < 0 or length < 0:
+            raise ValueError("offset and length must be non-negative")
+        data = self.read_bytes(key)
+        return data[offset : offset + length]
+
     def read_to_file(self, key: str, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.read_bytes(key))
