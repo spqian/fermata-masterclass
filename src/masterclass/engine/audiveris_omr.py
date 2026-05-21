@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -80,7 +81,65 @@ def _resolve_audiveris_app(audiveris_home: str | None) -> Path:
 
 
 def _audiveris_command(java_exe: Path, app_dir: Path) -> list[str]:
-    return [str(java_exe), "-cp", str(app_dir / "*"), "Audiveris"]
+    return [str(java_exe), *_jvm_perf_flags(), "-cp", str(app_dir / "*"), "Audiveris"]
+
+
+def _jvm_perf_flags() -> list[str]:
+    """JVM flags for Audiveris. Tuned for container-bounded runs.
+
+    - ``-Xmx2g``: cap heap so two parallel JVMs comfortably fit in an 8 GB
+      container alongside Python / TF / ML / temp PDF rasters.
+    - ``-XX:+UseG1GC``: G1 is the JDK 21 default; set explicitly for
+      portability across future runtimes.
+    - ``-XX:+UseStringDeduplication``: G1 dedupes equal char[]s, which
+      pays off because Audiveris parses MusicXML.
+
+    Deliberately NOT included:
+    - ``-Xms == -Xmx`` and ``-XX:+AlwaysPreTouch`` would commit the full
+      heap at JVM startup. With N parallel JVMs in a container that
+      creates an immediate memory cliff and slow startup; better to let
+      G1 grow the heap as needed.
+
+    Override the full string via ``MASTERCLASS_AUDIVERIS_JVM_OPTS`` if
+    needed (e.g. ``"-Xmx3g -Xss1m"``).
+    """
+    override = os.environ.get("MASTERCLASS_AUDIVERIS_JVM_OPTS")
+    if override is not None:
+        return [opt for opt in override.split() if opt]
+    return ["-Xmx2g", "-XX:+UseG1GC", "-XX:+UseStringDeduplication"]
+
+
+def _max_concurrent_jvms() -> int:
+    """How many Audiveris JVMs are allowed to run inside one replica
+    at the same time. Acts as a backpressure valve so multiple concurrent
+    OMR requests don't blow the container's CPU/memory ceiling. Default 2
+    matches the 4 vCPU container size.
+    """
+    raw = os.environ.get("MASTERCLASS_AUDIVERIS_MAX_JVMS_PER_REPLICA")
+    if raw is None:
+        return 2
+    try:
+        n = int(raw)
+    except ValueError:
+        return 2
+    return max(1, n)
+
+
+# Module-level semaphore shared by every audiveris_pdf_to_musicxml call in
+# this Python process. Threadsafe because subprocess.run releases the GIL
+# while waiting. Lazily initialised so the env var is read once.
+_jvm_semaphore: threading.BoundedSemaphore | None = None
+_jvm_semaphore_lock = threading.Lock()
+
+
+def _acquire_jvm_slot() -> threading.BoundedSemaphore:
+    global _jvm_semaphore
+    if _jvm_semaphore is None:
+        with _jvm_semaphore_lock:
+            if _jvm_semaphore is None:
+                _jvm_semaphore = threading.BoundedSemaphore(_max_concurrent_jvms())
+    _jvm_semaphore.acquire()
+    return _jvm_semaphore
 
 
 def _count_pdf_pages(pdf_path: Path) -> int | None:
@@ -179,6 +238,7 @@ def audiveris_pdf_to_musicxml(
         env["JAVA_HOME"] = str(java_exe.parents[1])
         env["PATH"] = str(java_exe.parent) + os.pathsep + env.get("PATH", "")
         def run(command: list[str]) -> subprocess.CompletedProcess[str]:
+            slot = _acquire_jvm_slot()
             try:
                 return subprocess.run(
                     command,
@@ -190,6 +250,8 @@ def audiveris_pdf_to_musicxml(
                 )
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"Audiveris timed out after {timeout_sec}s") from exc
+            finally:
+                slot.release()
 
         result = run(cmd)
 
