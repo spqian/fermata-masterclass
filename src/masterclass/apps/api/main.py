@@ -716,16 +716,62 @@ def create_app():
     async def _attach_reference_files(
         *,
         manifest,
-        score_file: UploadFile | None,
+        score_file: list[UploadFile] | None,
         midi_file: UploadFile | None,
     ) -> None:
-        if score_file and score_file.filename:
-            score_name = Path(score_file.filename).name
-            if Path(score_name).suffix.lower() != ".pdf":
-                raise HTTPException(status_code=400, detail="score_file must be a PDF")
-            score_content = await score_file.read()
+        if score_file:
+            score_files = [f for f in score_file if f and f.filename]
+        else:
+            score_files = []
+        if score_files:
+            # Two accepted shapes:
+            #   1. A single .pdf upload (today's path). Stored as-is.
+            #   2. One or more image files (photos of each page). Cleaned with
+            #      perspective-correction + deskew + adaptive threshold and
+            #      bundled into a single PDF that downstream score_prep can
+            #      consume unmodified. The intermediate PDF is what we store.
+            from masterclass.engine import photos_to_score_pdf as _photos
+            pdfs = [f for f in score_files if Path(f.filename).suffix.lower() == ".pdf"]
+            photos = [
+                f for f in score_files
+                if _photos.is_photo_filename(f.filename) or _photos.is_photo_content_type(f.content_type)
+            ]
+            if len(pdfs) > 1:
+                raise HTTPException(status_code=400, detail="Attach a single PDF, or one or more photos — not multiple PDFs.")
+            if pdfs and photos:
+                raise HTTPException(status_code=400, detail="Attach a PDF *or* photos, not both.")
+            if not pdfs and not photos:
+                raise HTTPException(status_code=400, detail="Score file must be a PDF (.pdf) or photos (.jpg/.png/.webp/.tiff).")
+
+            if pdfs:
+                pdf_file = pdfs[0]
+                score_name = Path(pdf_file.filename).name
+                score_content = await pdf_file.read()
+                score_content_type = pdf_file.content_type or "application/pdf"
+            else:
+                # Read all photo bytes in submission order.
+                photo_payloads: list[bytes] = []
+                for f in photos:
+                    photo_payloads.append(await f.read())
+                try:
+                    score_content, page_meta = _photos.photos_to_score_pdf(photo_payloads)
+                except Exception as exc:
+                    logging.getLogger("masterclass.apps.api.main").warning(
+                        "photo→pdf preprocessing failed: %s", exc,
+                    )
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Could not process photo input: {exc}",
+                    ) from exc
+                score_name = "score-from-photos.pdf"
+                score_content_type = "application/pdf"
+                manifest.metadata["reference_score_source"] = "photos"
+                manifest.metadata["reference_score_photo_count"] = len(photo_payloads)
+                manifest.metadata["reference_score_photo_pages_meta"] = page_meta
+                manifest.metadata["reference_score_photo_filenames"] = [Path(f.filename).name for f in photos]
+
             score_key = masterclasses.artifact_key(manifest.masterclass, f"reference/score/{score_name}")
-            storage.write_bytes(score_key, score_content, content_type=score_file.content_type or "application/pdf")
+            storage.write_bytes(score_key, score_content, content_type=score_content_type)
             manifest.artifacts["reference/score_pdf"] = score_key
             manifest.metadata["reference_score_filename"] = score_name
             manifest.metadata["reference_score_size_bytes"] = len(score_content)
@@ -878,7 +924,7 @@ def create_app():
         instrument: str | None = Form(default=None),
         instrument_profile: str | None = Form(default=None),
         score_url: str | None = Form(default=None),
-        score_file: UploadFile | None = File(default=None),
+        score_file: list[UploadFile] | None = File(default=None),
         midi_file: UploadFile | None = File(default=None),
         notes: str | None = Form(default=None),
         ctx: TenantContext = Depends(tenant_from_header),
@@ -888,7 +934,7 @@ def create_app():
         # downstream lesson stage. Fail fast so the user doesn't upload a
         # score only to hit 402 later.
         _require_user_has_gemini_key(ctx.user_id)
-        has_score_pdf = bool(score_file and score_file.filename)
+        has_score_pdf = bool(score_file) and any(f and f.filename for f in score_file)
         has_midi = bool(midi_file and midi_file.filename)
         if not has_score_pdf and not has_midi:
             # Score reference is still required: PDF is the most useful, MIDI works

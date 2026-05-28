@@ -660,11 +660,11 @@
             </div>
           </div>
           <div class="field">
-            <label>Score (PDF)</label>
+            <label>Score (PDF or photos)</label>
             <label class="file-drop">
               <span class="ico">P</span>
-              <span class="text">Attach the score PDF<small>required · IMSLP scans work great</small></span>
-              <input type="file" name="score_file" accept="application/pdf,.pdf" required>
+              <span class="text">Attach the score PDF, or take photos of each page<small>required · PDF preferred · JPG/PNG photos also work</small></span>
+              <input type="file" name="score_file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple required>
             </label>
           </div>
           <div class="field">
@@ -687,12 +687,14 @@
         const submit = form.querySelector("button[type=submit]");
         const status = document.getElementById("new-class-status");
         const data = cleanFormData(form);
-        if (!(data.get("score_file") instanceof File)) {
-          status.textContent = "Attach a score PDF first.";
+        const scoreFiles = form.querySelector("input[name=score_file]").files;
+        if (!scoreFiles || scoreFiles.length === 0) {
+          status.textContent = "Attach a score PDF or photos first.";
           return;
         }
         submit.disabled = true;
-        status.textContent = "Uploading score…";
+        const isMulti = scoreFiles.length > 1;
+        status.textContent = isMulti ? `Uploading ${scoreFiles.length} pages…` : "Uploading score…";
         try {
           const created = await uploadWithProgress("/masterclasses", data, (loaded, total) => {
             const pct = total ? Math.round((loaded / total) * 100) : 0;
@@ -721,11 +723,15 @@
         const input = drop.querySelector("input[type=file]");
         if (!input) continue;
         input.addEventListener("change", () => {
-          const file = input.files && input.files[0];
           const text = drop.querySelector(".text");
-          if (file) {
+          if (input.files && input.files.length === 1) {
+            const file = input.files[0];
             drop.classList.add("has-file");
             text.innerHTML = `${escapeHtml(file.name)}<small>${(file.size / 1024).toFixed(1)} KB · attached</small>`;
+          } else if (input.files && input.files.length > 1) {
+            const total = Array.from(input.files).reduce((sum, f) => sum + f.size, 0);
+            drop.classList.add("has-file");
+            text.innerHTML = `${input.files.length} pages selected<small>${(total / 1024).toFixed(1)} KB · will be bundled into a PDF</small>`;
           } else {
             drop.classList.remove("has-file");
           }
