@@ -202,61 +202,80 @@
 
     /* Tracked score panel */
     .score-track {
-      flex: 0 0 auto;
-      min-height: 240px;
+      flex: 1 1 auto;
+      min-height: 280px;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
+    /* Full-page score view: the page image is shown whole and scaled to fit the
+       panel; all highlights are absolutely positioned in PERCENTAGES of the page
+       image, so they stay aligned at any screen size with no JS recalculation. */
     .score-track .stage {
-      flex: 0 0 auto;
+      flex: 1 1 auto;
+      min-height: 0;
+      height: clamp(300px, 58vh, 820px);
       position: relative;
-      overflow: hidden;
+      overflow: auto;
       background: #fff;
       border-radius: 4px;
-      min-height: 140px;
-      transition: height 200ms ease;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .score-page-wrap {
+      position: relative;
+      display: inline-block;
+      margin: 0 auto;
+      line-height: 0;
     }
     .score-track .stage img {
-      position: absolute;
-      transform-origin: top left;
-      will-change: transform;
-      transition: transform 320ms ease;
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      background: #fff;
     }
-    .score-track .overlay {
+    .score-overlay {
       position: absolute;
+      inset: 0;
       pointer-events: none;
-      border: 2px solid #f0c248;
-      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6) inset, 0 0 14px rgba(240, 194, 72, 0.6);
-      border-radius: 3px;
-      transition: opacity 200ms ease, top 200ms ease, left 200ms ease, width 200ms ease, height 200ms ease;
-      opacity: 0;
+      z-index: 3;
     }
-    .score-track .overlay.active { opacity: 1; }
-    .score-track .note-ref-overlays,
-    .score-track .anchor-markers {
-      position: absolute; inset: 0;
-      pointer-events: none; z-index: 4;
-    }
-    .score-track .score-note-band {
+    .score-box {
       position: absolute;
-      background: rgba(201, 169, 106, 0.24);
-      border: 1px solid rgba(240, 208, 137, 0.95);
-      box-shadow: 0 0 12px rgba(201, 169, 106, 0.35);
+      box-sizing: border-box;
       border-radius: 3px;
     }
-    .score-track .score-anchor-line {
-      position: absolute; width: 1px;
-      background: rgba(201, 169, 106, 0.34);
-      border-left: 1px solid rgba(0, 0, 0, 0.12);
+    .score-box.now {
+      border: 2px solid #f0c248;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6) inset, 0 0 14px rgba(240, 194, 72, 0.65);
+      transition: left 200ms ease, top 200ms ease, width 200ms ease, height 200ms ease, opacity 160ms ease;
+      opacity: 0;
+      z-index: 6;
+      pointer-events: none;
     }
-    .score-track .score-anchor-label {
-      position: absolute; transform: translateX(-50%);
-      color: rgba(60, 45, 20, 0.72);
-      background: rgba(255, 255, 255, 0.75);
-      border: 1px solid rgba(201, 169, 106, 0.35);
-      padding: 1px 4px; border-radius: 3px;
-      font: 10px/1.2 "JetBrains Mono", monospace;
+    .score-box.now.active { opacity: 1; }
+    .score-box.comment {
+      pointer-events: auto;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: box-shadow 160ms ease, background 160ms ease, filter 160ms ease;
+    }
+    .score-box.comment.sev-info  { background: rgba(96, 150, 210, 0.16); border-color: rgba(96, 150, 210, 0.55); }
+    .score-box.comment.sev-warn  { background: rgba(232, 188, 84, 0.20); border-color: rgba(232, 188, 84, 0.72); }
+    .score-box.comment.sev-alert { background: rgba(226, 104, 84, 0.20); border-color: rgba(226, 104, 84, 0.78); }
+    .score-box.comment:hover { box-shadow: 0 0 10px rgba(240, 194, 72, 0.5); }
+    .score-box.comment.active {
+      box-shadow: 0 0 0 2px #fff inset, 0 0 14px rgba(240, 194, 72, 0.8);
+      filter: saturate(1.5);
+    }
+    .score-box.note {
+      background: rgba(201, 169, 106, 0.30);
+      border: 1px solid rgba(240, 208, 137, 0.95);
+      box-shadow: 0 0 12px rgba(201, 169, 106, 0.4);
+      z-index: 5;
     }
     .score-track .info-bar {
       display: flex; gap: 12px; align-items: center;
@@ -695,10 +714,12 @@
             <button type="button" id="toggle-follow">Following ✓</button>
           </div>
           <div class="stage" id="score-stage">
-            <img id="score-img" alt="">
-            <div class="overlay" id="overlay"></div>
-            <div class="anchor-markers" id="anchor-markers"></div>
-            <div class="note-ref-overlays" id="note-ref-overlays"></div>
+            <div class="score-page-wrap" id="score-page-wrap">
+              <img id="score-img" alt="">
+              <div class="score-overlay" id="comment-overlay"></div>
+              <div class="score-overlay" id="note-overlay"></div>
+              <div class="score-box now" id="now-box"></div>
+            </div>
           </div>
           <div class="score-strip" id="score-strip"></div>
         </div>
@@ -812,10 +833,11 @@
     }
 
     const scoreStage = document.getElementById("score-stage");
+    const scorePageWrap = document.getElementById("score-page-wrap");
     const scoreImg = document.getElementById("score-img");
-    const overlay = document.getElementById("overlay");
-    const anchorMarkers = document.getElementById("anchor-markers");
-    const noteRefOverlays = document.getElementById("note-ref-overlays");
+    const commentOverlay = document.getElementById("comment-overlay");
+    const noteOverlay = document.getElementById("note-overlay");
+    const nowBox = document.getElementById("now-box");
     const scoreStrip = document.getElementById("score-strip");
     const nowMeasureEl = document.getElementById("now-measure");
     const nowPageEl = document.getElementById("now-page");
@@ -828,12 +850,10 @@
     let scoreMap = null;
     let scoreMapNoteById = new Map();
     let pagesData = [];               // [{page, kind, systems:[{system_index, first_measure, last_measure, bbox}]}]
-    let imageNaturalSizes = {};       // page -> {w, h}
     let activeComment = null;
     let pollHandle = null;
     let currentPage = null;
-    let currentSystem = null;
-    let currentScoreTransform = null;
+    let currentMeasure = null;
     let severityVisible = new Set(["info", "warn", "alert"]);
     let lastCommentsPayload = null;
     let following = true;
@@ -875,9 +895,7 @@
       `).join("");
       for (const t of scoreStrip.querySelectorAll(".page-thumb")) {
         t.addEventListener("click", () => {
-          following = false;
-          toggleFollow.textContent = "Manual";
-          showSystem(parseInt(t.dataset.page, 10), 1);
+          showPage(parseInt(t.dataset.page, 10), { manual: true });
         });
       }
     }
@@ -933,97 +951,139 @@
       toggleFollow.textContent = "Manual";
     }
 
-    function showSystem(page, systemIndex) {
+    function pctStyle(bbox) {
+      return {
+        left: (bbox.x * 100).toFixed(3) + "%",
+        top: (bbox.y * 100).toFixed(3) + "%",
+        width: (bbox.w * 100).toFixed(3) + "%",
+        height: (bbox.h * 100).toFixed(3) + "%",
+      };
+    }
+    function scoreBars() { return (scoreMap && Array.isArray(scoreMap.bars)) ? scoreMap.bars : []; }
+    function barsForMeasureOnPage(measure, page) {
+      const m = Number(measure);
+      return scoreBars().filter(b => Number(b.measure ?? b.midi_measure) === m && (page == null || Number(b.page) === Number(page)));
+    }
+    function barForMeasure(measure) {
+      const m = Number(measure);
+      return scoreBars().find(b => Number(b.measure ?? b.midi_measure) === m) || null;
+    }
+    function pageForMeasure(measure) {
+      const b = barForMeasure(measure);
+      if (b && b.page != null) return Number(b.page);
+      const found = findPageAndSystemForMeasure(measure);
+      return found ? Number(found.page) : null;
+    }
+
+    // Swap the displayed page (whole page, scaled to fit). Overlays are
+    // re-rendered once the page image has loaded so percentage boxes line up.
+    function showPage(page, opts) {
+      opts = opts || {};
       page = finiteNumber(page);
-      systemIndex = finiteNumber(systemIndex);
-      if (page == null) return false;
-      const pageData = pagesData.find(p => Number(p.page) === page);
-      if (!pageData) return false;
-      const systems = pageData.systems || [];
-      const system = systemIndex == null ? systems[0] : systems.find(s => Number(s.system_index) === systemIndex);
-      if (!system) return false;
+      if (page == null || !pagesData.some(p => Number(p.page) === page)) return false;
+      if (opts.manual) setManualFollow();
       currentPage = page;
-      currentSystem = system ? system.system_index : null;
       nowPageEl.textContent = page;
-      nowSystemEl.textContent = currentSystem || "—";
-      // Highlight active strip thumb
       for (const t of scoreStrip.querySelectorAll(".page-thumb")) {
         t.classList.toggle("active", parseInt(t.dataset.page, 10) === page);
       }
-      // Set the image src if we changed page
-      const want = `/lessons/${SESSION_ID}/score-page/${page}${uquery()}`;
-      if (!scoreImg.src.endsWith(`/score-page/${page}${uquery()}`)) {
-        scoreImg.src = want;
+      const suffix = `/score-page/${page}${uquery()}`;
+      if (!scoreImg.src.endsWith(suffix)) {
+        scoreImg.src = `/lessons/${SESSION_ID}${suffix}`;   // overlays render on load
+      } else {
+        renderPageOverlays();
       }
-      requestAnimationFrame(() => updateOverlayAndCrop(system));
       return true;
     }
 
-    function updateOverlayAndCrop(system) {
-      const stageRect = scoreStage.getBoundingClientRect();
-      const sw = stageRect.width;
-      if (!sw) return;
-
-      const natural = imageNaturalSizes[currentPage] || { w: scoreImg.naturalWidth, h: scoreImg.naturalHeight };
-      if (!natural.w || !natural.h) {
-        // wait for image to load
-        return;
-      }
-
-      // Stage height defaults to the bbox aspect ratio so we never show a sea of whitespace.
-      // The stage CSS keeps min-height: 200px; we override here based on what we're showing.
-      const padding = 0.04;
-      let scale, translateX, translateY, sh, bboxPx = null;
-
-      if (system && system.bbox) {
-        const rawY = system.bbox.y * natural.h;
-        const rawH = system.bbox.h * natural.h;
-        bboxPx = {
-          x: system.bbox.x * natural.w,
-          y: Math.max(0, rawY),
-          w: system.bbox.w * natural.w,
-          h: Math.min(natural.h - rawY, rawH),
-        };
-        // Fit bbox width to stage width with small padding; stage height becomes
-        // bbox height at that scale (plus padding) so there's no whitespace.
-        scale = (sw * (1 - padding * 2)) / bboxPx.w;
-        scale = Math.max(0.4, Math.min(scale, 4.0));
-        sh = Math.round(bboxPx.h * scale * (1 + padding * 2));
-        sh = Math.max(140, Math.min(sh, 560));
-        scoreStage.style.height = `${sh}px`;
-        translateX = (sw / 2) - (bboxPx.x + bboxPx.w / 2) * scale;
-        translateY = (sh / 2) - (bboxPx.y + bboxPx.h / 2) * scale;
-        overlay.classList.add("active");
-        overlay.style.left = `${translateX + bboxPx.x * scale}px`;
-        overlay.style.top = `${translateY + bboxPx.y * scale}px`;
-        overlay.style.width = `${bboxPx.w * scale}px`;
-        overlay.style.height = `${bboxPx.h * scale}px`;
-      } else {
-        // No bbox: show full page, sized to stage width.
-        scale = sw / natural.w;
-        sh = Math.round(natural.h * scale);
-        sh = Math.max(200, Math.min(sh, 800));
-        scoreStage.style.height = `${sh}px`;
-        translateX = 0;
-        translateY = 0;
-        overlay.classList.remove("active");
-      }
-
-      currentScoreTransform = { translateX, translateY, scale, natural, system: system || null, bboxPx };
-      renderAnchorMarkers();
-      scoreImg.style.width = `${natural.w}px`;
-      scoreImg.style.height = `${natural.h}px`;
-      scoreImg.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+    function renderPageOverlays() {
+      renderCommentHighlights();
+      if (currentMeasure != null) placeNowBox(currentMeasure);
     }
 
-    scoreImg.addEventListener("load", () => {
-      imageNaturalSizes[currentPage] = { w: scoreImg.naturalWidth, h: scoreImg.naturalHeight };
-      const pageData = pagesData.find(p => p.page === currentPage);
-      const sys = pageData && currentSystem
-        ? (pageData.systems || []).find(s => s.system_index === currentSystem)
-        : null;
-      updateOverlayAndCrop(sys);
-    });
+    scoreImg.addEventListener("load", renderPageOverlays);
+
+    const SEV_RANK = { info: 0, warn: 1, alert: 2 };
+    function maxSeverity(a, b) { return (SEV_RANK[b] ?? 0) > (SEV_RANK[a] ?? 0) ? b : a; }
+    function commentMeasures(c) {
+      const out = new Set();
+      if (c.measure != null) out.add(Number(c.measure));
+      for (const r of (c.references || [])) if (r && r.measure != null) out.add(Number(r.measure));
+      return [...out];
+    }
+
+    // Persistent translucent box over every commented measure on this page,
+    // coloured by the strongest severity. Clicking seeks to that comment.
+    function renderCommentHighlights() {
+      if (!commentOverlay) return;
+      commentOverlay.innerHTML = "";
+      if (!scoreMap || currentPage == null) return;
+      const byMeasure = new Map();
+      for (const c of comments) {
+        if (!severityVisible.has(commentSeverity(c))) continue;
+        for (const m of commentMeasures(c)) {
+          const bar = barsForMeasureOnPage(m, currentPage)[0];
+          if (!bar || !bar.bbox) continue;
+          if (!byMeasure.has(m)) byMeasure.set(m, { bbox: bar.bbox, sev: "info", list: [] });
+          const e = byMeasure.get(m);
+          e.list.push(c);
+          e.sev = maxSeverity(e.sev, commentSeverity(c));
+        }
+      }
+      for (const [m, e] of byMeasure) {
+        const box = document.createElement("div");
+        box.className = `score-box comment sev-${e.sev}`;
+        Object.assign(box.style, pctStyle(e.bbox));
+        box.dataset.measure = String(m);
+        box.dataset.ids = e.list.map(c => c.id).join(",");
+        box.title = e.list.map(c => `m${m} · ${(c.summary || c.category || "").trim()}`).join("\n");
+        box.addEventListener("click", () => { seekTo(commentStart(e.list[0])); });
+        commentOverlay.appendChild(box);
+      }
+      applyActiveCommentEmphasis();
+    }
+    function applyActiveCommentEmphasis() {
+      if (!commentOverlay) return;
+      for (const box of commentOverlay.querySelectorAll(".score-box.comment")) {
+        const ids = (box.dataset.ids || "").split(",");
+        box.classList.toggle("active", activeComment != null && ids.includes(activeComment));
+      }
+    }
+
+    // The moving "now" highlight: a box over the current measure that follows
+    // playback and auto-scrolls into view when "Following" is on.
+    function placeNowBox(measure) {
+      if (!nowBox) return;
+      const bar = barsForMeasureOnPage(measure, currentPage)[0];
+      if (!bar || !bar.bbox) { nowBox.classList.remove("active"); return; }
+      Object.assign(nowBox.style, pctStyle(bar.bbox));
+      nowBox.classList.add("active");
+      nowSystemEl.textContent = bar.system_on_page ?? bar.system ?? "—";
+    }
+    function setNowHighlight(measure, scroll) {
+      currentMeasure = measure == null ? null : Number(measure);
+      nowMeasureEl.textContent = measure == null ? "—" : measure;
+      if (measure == null) { nowBox.classList.remove("active"); return; }
+      const page = pageForMeasure(measure);
+      if (page != null && page !== currentPage) {
+        showPage(page);            // placeNowBox runs via renderPageOverlays on load
+      } else {
+        placeNowBox(measure);
+      }
+      if (scroll) requestAnimationFrame(scrollNowIntoView);
+    }
+    function scrollNowIntoView() {
+      if (!nowBox || !scoreStage || !scorePageWrap || !nowBox.classList.contains("active")) return;
+      const wrapH = scorePageWrap.clientHeight || 0;
+      if (!wrapH) return;
+      const boxTop = ((parseFloat(nowBox.style.top) || 0) / 100) * wrapH;
+      const boxBottom = boxTop + ((parseFloat(nowBox.style.height) || 0) / 100) * wrapH;
+      const viewTop = scoreStage.scrollTop;
+      const viewBottom = viewTop + scoreStage.clientHeight;
+      if (boxTop < viewTop + 16 || boxBottom > viewBottom - 16) {
+        scoreStage.scrollTo({ top: Math.max(0, boxTop - scoreStage.clientHeight * 0.4), behavior: "smooth" });
+      }
+    }
 
     function findPageAndSystemForMeasure(measure) {
       if (!measure) return null;
@@ -1078,20 +1138,14 @@
       const t = video.currentTime;
       const m = currentMeasureForTime(t);
       const noteEl = document.getElementById("now-note");
-      if (noteEl) {
-        const noteText = currentNoteForTime(t);
-        noteEl.textContent = noteText || "—";
-      }
-      if (m == null) {
-        nowMeasureEl.textContent = "—";
-        return;
-      }
-      nowMeasureEl.textContent = m;
-      if (!following) return;
-      const found = findPageAndSystemForMeasure(m);
-      if (!found) return;
-      if (found.page !== currentPage || (found.system && found.system.system_index !== currentSystem)) {
-        showSystem(found.page, found.system ? found.system.system_index : 1);
+      if (noteEl) noteEl.textContent = currentNoteForTime(t) || "—";
+      if (m == null) { nowMeasureEl.textContent = "—"; nowBox.classList.remove("active"); return; }
+      if (following) {
+        setNowHighlight(m, true);
+      } else {
+        nowMeasureEl.textContent = m;
+        currentMeasure = Number(m);
+        if (pageForMeasure(m) === currentPage) placeNowBox(m);
       }
     }
 
@@ -1135,6 +1189,7 @@
         }
       } else if (empty) empty.remove();
       updateCommentCount();
+      renderCommentHighlights();
     }
     function renderDropped(dropped) {
       const host = document.getElementById("dropped-wrap");
@@ -1150,7 +1205,7 @@
       scoreMap = map && typeof map === "object" ? map : null;
       scoreMapNoteById = new Map();
       for (const n of (scoreMap && scoreMap.notes) || []) if (n && n.note_id) scoreMapNoteById.set(String(n.note_id), n);
-      renderAnchorMarkers();
+      if (currentPage != null) renderPageOverlays();
     }
 
     function toolCallLabel(call) {
@@ -1453,13 +1508,6 @@
       });
     }
 
-    function scoreMapBarsForCurrentSystem() {
-      if (!scoreMap || !Array.isArray(scoreMap.bars) || !currentPage || !currentSystem) return [];
-      return scoreMap.bars.filter(b => {
-        const loc = scoreLocationFromObject(b);
-        return loc && Number(loc.page) === Number(currentPage) && Number(loc.systemIndex) === Number(currentSystem);
-      });
-    }
     function scoreMapSystemForNote(note) {
       if (!note) return null;
       const noteMeasure = Number(note.measure ?? note.midi_measure);
@@ -1479,34 +1527,6 @@
       const frac = Math.max(0, Math.min(1, (beat - 1) / 4));
       return [Number(span[0]) + (Number(span[1]) - Number(span[0])) * frac, 0.025];
     }
-    function systemBoxPixels() {
-      if (!currentScoreTransform || !currentScoreTransform.bboxPx) return null;
-      const t = currentScoreTransform;
-      return { left: t.translateX + t.bboxPx.x * t.scale, top: t.translateY + t.bboxPx.y * t.scale, width: t.bboxPx.w * t.scale, height: t.bboxPx.h * t.scale };
-    }
-    function renderAnchorMarkers() {
-      if (!anchorMarkers) return;
-      anchorMarkers.innerHTML = "";
-      const box = systemBoxPixels();
-      if (!box) return;
-      // anchor-markers logic: derive bar boundary markers from score_map.bars for the current system.
-      for (const b of scoreMapBarsForCurrentSystem()) {
-        const xFrac = Number((b.highlight_x_frac || [0, 1])[0]);
-        const x = box.left + xFrac * box.width;
-        const line = document.createElement("div");
-        line.className = "score-anchor-line";
-        line.style.left = `${x}px`;
-        line.style.top = `${box.top}px`;
-        line.style.height = `${box.height}px`;
-        anchorMarkers.appendChild(line);
-        const label = document.createElement("div");
-        label.className = "score-anchor-label";
-        label.style.left = `${x}px`;
-        label.style.top = `${Math.max(2, box.top - 16)}px`;
-        label.textContent = b.measure ?? b.midi_measure ?? "";
-        anchorMarkers.appendChild(label);
-      }
-    }
     function resolveCommentNotes(comment) {
       const refs = Array.isArray(comment.note_refs) ? comment.note_refs : [];
       const out = [];
@@ -1522,41 +1542,44 @@
       }
       return out;
     }
-    function paintNoteRefBands(notes) {
+    // Emphasise the exact note(s) a comment references, as percentage-positioned
+    // bands inside the measure's system. Switches page if needed.
+    function paintNoteBands(notes) {
       clearNoteRefHighlights();
-      const box = systemBoxPixels();
-      if (!box || !notes.length) return;
-      const bars = scoreMapBarsForCurrentSystem();
-      const systemIds = new Set(bars.map(b => finiteNumber(b.system)).filter(n => n != null));
+      if (!noteOverlay || !notes.length) return;
       for (const note of notes) {
-        const loc = scoreMapSystemForNote(note);
-        if (loc && Number(loc.page) !== Number(currentPage)) continue;
-        if (loc && Number(loc.systemIndex) !== Number(currentSystem) && !systemIds.has(Number(note.system))) continue;
-        const [xFrac, fracWidth] = noteFraction(note);
-        const w = Math.max(8, fracWidth * box.width * 1.8);
-        const x = box.left + xFrac * box.width - w / 2;
+        const m = Number(note.measure ?? note.midi_measure);
+        const bar = barsForMeasureOnPage(m, currentPage)[0];
+        if (!bar) continue;
+        const sysb = bar.system_bbox || bar.bbox;
+        if (!sysb) continue;
+        const [xFrac, fracW] = noteFraction(note);
+        const halfW = Math.max(0.006, fracW) * sysb.w;
+        const cx = sysb.x + Math.max(0, Math.min(1, xFrac)) * sysb.w;
+        const left = Math.max(0, cx - halfW);
         const band = document.createElement("div");
-        band.className = "score-note-band";
-        band.style.left = `${x}px`;
-        band.style.top = `${box.top}px`;
-        band.style.width = `${w}px`;
-        band.style.height = `${box.height}px`;
+        band.className = "score-box note";
+        band.style.left = (left * 100).toFixed(3) + "%";
+        band.style.top = (sysb.y * 100).toFixed(3) + "%";
+        band.style.width = (Math.min(sysb.w, halfW * 2) * 100).toFixed(3) + "%";
+        band.style.height = (sysb.h * 100).toFixed(3) + "%";
         band.title = note.note_id || "note reference";
-        noteRefOverlays.appendChild(band);
+        noteOverlay.appendChild(band);
       }
     }
     function showNoteRefHighlights(comment, preferredLoc) {
       const notes = resolveCommentNotes(comment);
-      const explicitLoc = preferredLoc || firstCommentReferenceLocation(comment);
-      const firstLoc = explicitLoc || (notes.length ? scoreMapSystemForNote(notes[0]) : null);
-      if (firstLoc && (firstLoc.page !== currentPage || firstLoc.systemIndex !== currentSystem)) {
-        setManualFollow();
-        if (showSystem(firstLoc.page, firstLoc.systemIndex) && notes.length) {
-          requestAnimationFrame(() => paintNoteRefBands(notes));
-        }
-      } else if (notes.length) paintNoteRefBands(notes);
+      const loc = preferredLoc || firstCommentReferenceLocation(comment) || (notes.length ? scoreMapSystemForNote(notes[0]) : null);
+      let targetPage = loc ? Number(loc.page) : null;
+      if (targetPage == null && notes.length) targetPage = pageForMeasure(notes[0].measure ?? notes[0].midi_measure);
+      if (targetPage != null && targetPage !== currentPage) {
+        showPage(targetPage);
+        requestAnimationFrame(() => paintNoteBands(notes));
+      } else {
+        paintNoteBands(notes);
+      }
     }
-    function clearNoteRefHighlights() { if (noteRefOverlays) noteRefOverlays.innerHTML = ""; }
+    function clearNoteRefHighlights() { if (noteOverlay) noteOverlay.innerHTML = ""; }
 
     function renderToolCalls(payload) {
       const panel = document.getElementById("tool-calls-panel");
@@ -1590,6 +1613,7 @@
         alignTag.title = "No MIDI alignment available; following uses the teacher's listening estimates.";
       }
       updateCommentCount();
+      renderCommentHighlights();
       summaryBox.textContent = (payload.summary || "").trim() || "No summary yet.";
       const progress = (payload.progress_notes || "").trim();
       if (progress) {
@@ -1816,18 +1840,12 @@
     }
 
     function highlightReference(ref) {
-      const loc = referenceLocation(ref);
-      if (loc) {
-        showSystem(loc.page, loc.systemIndex);
-        return;
-      }
-      const page = finiteNumber(ref && ref.page);
-      if (page != null) {
-        showSystem(page, null);
-        return;
-      }
-      const found = findPageAndSystemForMeasure(ref.measure);
-      if (found) showSystem(found.page, found.system ? found.system.system_index : 1);
+      if (!ref) return;
+      const measure = finiteNumber(ref.measure);
+      let page = finiteNumber(ref.page);
+      if (page == null && measure != null) page = pageForMeasure(measure);
+      if (page != null) showPage(page);
+      if (measure != null) setNowHighlight(measure, true);
     }
 
     function renderTimelineMarkers() {
@@ -1875,6 +1893,7 @@
       for (const m of timeline.querySelectorAll(".marker")) {
         m.classList.toggle("active", m.dataset.id === activeComment);
       }
+      applyActiveCommentEmphasis();
     }
 
     timeline.addEventListener("click", (e) => {
@@ -1892,11 +1911,7 @@
       followCurrentTime();
     });
     window.addEventListener("resize", () => {
-      const pageData = pagesData.find(p => p.page === currentPage);
-      const sys = pageData && currentSystem
-        ? (pageData.systems || []).find(s => s.system_index === currentSystem)
-        : null;
-      updateOverlayAndCrop(sys);
+      if (following) requestAnimationFrame(scrollNowIntoView);
     });
 
     function renderScore(prep) {
@@ -1905,11 +1920,7 @@
       const totalSystems = pagesData.reduce((acc, p) => acc + ((p.systems || []).length), 0);
       scoreInfo.textContent = `${pagesData.length} page · ${totalSystems} system${totalSystems === 1 ? "" : "s"}`;
       renderScoreStrip();
-      if (pagesData.length) {
-        const firstPage = pagesData[0];
-        const firstSystem = (firstPage.systems || [])[0];
-        showSystem(firstPage.page, firstSystem ? firstSystem.system_index : 1);
-      }
+      if (pagesData.length) showPage(pagesData[0].page);
     }
 
     async function loadAll() {
