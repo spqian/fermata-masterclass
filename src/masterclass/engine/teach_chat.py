@@ -168,6 +168,7 @@ def build_chat_system_instruction(
         "The student is now asking a follow-up question.\n\n"
         "- Stay STRICTLY scoped to this lesson and this piece. Do not invent new analyses of unrelated topics.\n"
         "- You may consult the audio (listen tool), video frames (watch / get_frames tools), or any inspection tool if it helps you give a better answer. Use them sparingly — at most 5 tool calls per response.\n"
+        "- For ANY question about what is WRITTEN in the score (a pitch, an accidental, whether a note has a trill/mordent/turn), call read_score(measure) to read the printed page before answering — the note inventory is OMR output and is often wrong about accidentals and ornaments. If the student says a note/accidental/ornament you stated is wrong, re-read with read_score and correct yourself plainly; never defend it as an 'edition difference'.\n"
         "- When citing measures, use the same measure numbering convention as the lesson comments.\n"
         "- If the question is off-topic for music performance, politely redirect.\n"
         "- Be concise — chat responses should be 1-3 paragraphs unless a longer explanation is genuinely needed.\n"
@@ -302,6 +303,7 @@ def _build_chat_contents(
         "- `watch(start_sec, end_sec, question)` for a short video clip\n"
         "- `get_frames(start_sec, end_sec, fps)` for stills\n"
         "- `inspect_intonation`, `inspect_bar`, `inspect_chord`, `measure_tempo`, `measure_dynamics`, etc. for measurement queries\n"
+        "- `read_score(measure)` to crop and READ the printed score for a measure — use this to verify exact pitches, accidentals, and ornaments before asserting them (the inventory is OMR and errs on these)\n"
         "Call them only when the student's question genuinely requires a fresh look at the audio/video; "
         "for follow-ups about comments you already made, the evidence digest + inventory above are usually enough.\n",
     ]
