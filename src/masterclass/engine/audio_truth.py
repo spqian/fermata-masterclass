@@ -521,14 +521,27 @@ def match_to_score(
     perf_times = [pt for _, _, _, pt in sorted_perf]
     perf_pitches = [pitch for _, _, pitch, _ in sorted_perf]
 
+    first_score_time = min(score_times) if score_times else 0.0
     last_score_time = max(score_times) if score_times else 0.0
+    first_perf_time = min(perf_times) if perf_times else 0.0
     last_perf_time = max(perf_times) if perf_times else 0.0
+    score_span = last_score_time - first_score_time
+    perf_span = last_perf_time - first_perf_time
+    # Seed the tempo model from the SPANS of the two sequences, and anchor the
+    # first score note onto the first performed note via start_offset. A
+    # mid-piece lesson scopes the score notes to e.g. m.9-15, but those notes
+    # keep their ABSOLUTE score_time within the movement (m.9 at ~16s of a 30s
+    # span). Using last_perf/last_score as the ratio with a zero offset then
+    # expects m.9 partway INTO the recording (16/30 * 100s ~= 54s) and anchors
+    # the whole passage dozens of seconds late, leaving the real opening
+    # unmatched. Span ratio + first-note intercept makes the initial alignment
+    # start at the beginning of the recording for any played range.
     tempo_ratio = float(tempo_ratio_init) if tempo_ratio_init and tempo_ratio_init > 0 else (
-        last_perf_time / last_score_time if last_score_time > 0.1 else 1.0
+        perf_span / score_span if score_span > 0.1 else 1.0
     )
     if tempo_ratio <= 0:
         tempo_ratio = 1.0
-    start_offset = 0.0
+    start_offset = first_perf_time - tempo_ratio * first_score_time
 
     def _align_once(ratio: float, offset: float) -> list[tuple[int, int]]:
         n = len(perf_pitches)
