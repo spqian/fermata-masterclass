@@ -85,6 +85,7 @@ class _MeasureRecord:
     middle_barline: bool = False
     final_barline: bool = False
     valid: bool = True
+    note_less: bool = False
     movement_id: int = 1
     movement_measure: int = 1
 
@@ -505,6 +506,43 @@ def _tempo_for(title: str, measure: _MeasureRecord) -> str | None:
     return title if title and not title.startswith("Movement ") else None
 
 
+def _resurrect_unread_interior_measures(measures: list[_MeasureRecord]) -> int:
+    """Keep full-width but note-less *interior* measures as placeholders.
+
+    Audiveris sometimes fails to transcribe a real measure (reads 0 notes /
+    0 rests). The default validity rule (`note_count > 0 …`) would drop it, and
+    the downstream renumber would then shift every following measure down by one
+    — desyncing app measure numbers from the printed score for the rest of the
+    movement (see doc/decisions.md). That breaks mid-piece lessons badly.
+
+    A real-but-unread measure sits *between* two readable measures. A genuine
+    phantom (Audiveris artifact) instead shows up as a fragment (middle barline)
+    or in a leading/trailing run with no valid neighbour on one side. So we
+    resurrect an empty measure only when both immediate neighbours are valid and
+    the previous one is not a movement-ending barline. The measure is kept as a
+    note-less placeholder: its bar still renders and the reference MIDI supplies
+    the notes during alignment, but the printed numbering is preserved.
+
+    Returns the number of measures resurrected.
+    """
+    resurrected = 0
+    for index, measure in enumerate(measures):
+        if measure.valid or measure.middle_barline or measure.note_count > 0:
+            continue
+        if index == 0 or index + 1 >= len(measures):
+            continue
+        prev_measure = measures[index - 1]
+        next_measure = measures[index + 1]
+        if not prev_measure.valid or not next_measure.valid:
+            continue
+        if prev_measure.final_barline:
+            continue
+        measure.valid = True
+        measure.note_less = True
+        resurrected += 1
+    return resurrected
+
+
 def _assign_movements(measures: list[_MeasureRecord]) -> list[dict[str, Any]]:
     valid_measures = [measure for measure in measures if measure.valid]
     if not valid_measures:
@@ -640,6 +678,7 @@ def score_prep_from_musicxml(
             measure.system_key = (measure.system_key[0] + leading_front_matter, measure.system_key[1])
         all_systems = shifted_systems
 
+    _resurrect_unread_interior_measures(all_measures)
     movements = _assign_movements(all_measures)
     measure_by_number = {measure.global_number: measure for measure in all_measures}
     bboxes = _apply_detected_bboxes(all_systems, page_images=page_images)
