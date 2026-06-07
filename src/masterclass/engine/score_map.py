@@ -74,18 +74,18 @@ def build_score_map(
         raise ValueError("masterclass is missing reference/score_prep.json")
     score_prep = storage.read_json(score_prep_key) or {}
 
-    # Score-note source: parse MusicXML directly (audio-truth has the
-    # canonical loader). MIDI was retired with the audio-truth migration -
+    # Score-note source: parse MusicXML directly. MIDI was retired with the
+    # audio-truth migration -
     # masterclasses created from PDF+OMR never have a reference/midi
     # artifact and synthesizing one round-tripped pitch quantization
     # errors we can avoid by reading MusicXML once.
-    from masterclass.engine.audio_truth import _load_score_notes_from_musicxml
+    from masterclass.engine.score_reading import load_score_notes_from_musicxml
     xml_key = _find_musicxml_key(storage, masterclass, manifest)
     if not xml_key:
         raise ValueError(
             "masterclass is missing reference MusicXML; score_prep must run first"
         )
-    score_notes = _load_score_notes_from_musicxml(storage.read_bytes(xml_key))
+    score_notes = load_score_notes_from_musicxml(storage.read_bytes(xml_key))
     if not score_notes:
         raise ValueError(f"MusicXML at {xml_key} parsed to zero notes")
 
@@ -250,7 +250,7 @@ def _find_musicxml_key(storage: ObjectStorage, masterclass: MasterclassManifest,
 
 def _load_or_synthesize_midi(*args, **kwargs) -> bytes | None:
     """Deprecated. score_map now reads MusicXML directly via
-    audio_truth._load_score_notes_from_musicxml. Retained as a stub in
+    score_reading.load_score_notes_from_musicxml. Retained as a stub in
     case external callers import the symbol."""
     return None
 
@@ -557,7 +557,7 @@ def _build_notes(
     """Build per-note score-map rows from a list of normalized score notes.
 
     Each ``score_notes`` row has the shape produced by
-    ``audio_truth._load_score_notes_from_musicxml``: at minimum
+    ``score_reading.load_score_notes_from_musicxml``: at minimum
     ``score_time_sec``, ``midi_pitch``, ``measure``, plus optional
     ``duration_sec`` / ``track_name`` / ``staff_index``.
 

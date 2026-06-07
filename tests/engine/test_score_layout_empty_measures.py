@@ -4,7 +4,7 @@ Audiveris sometimes fails to transcribe a real measure (0 notes/rests). The
 visual-layout pipeline used to drop it and recount the survivors 1..N, shifting
 every following measure down by one (app measure N == printed measure N+1 for the
 rest of the movement). That desynced the score highlight + teacher bar references
-from the matcher pipeline (``audio_truth._load_score_notes_from_musicxml``), which
+from the matcher pipeline (``score_reading.load_score_notes_from_musicxml``), which
 already preserves printed numbering by injecting wildcard ghost notes.
 
 The fix keeps a full-width but note-less *interior* measure as a note-less

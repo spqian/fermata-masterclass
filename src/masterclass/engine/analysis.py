@@ -406,13 +406,13 @@ def _per_measure_score_pitches(
     omr_empty_measures: set[int],
 ) -> dict[int, list[str]]:
     """Per-measure pitch outline, scoped to the played range. Wildcards excluded."""
-    from masterclass.engine.audio_truth import _WILDCARD_PITCH
+    from masterclass.engine.score_reading import WILDCARD_PITCH
     by_measure: dict[int, list[tuple[float, str]]] = {}
     for n in score_notes:
         m = _coerce_int(n.get("measure"))
         if m is None or not played_range.contains(m):
             continue
-        if int(n.get("midi_pitch", 0)) == _WILDCARD_PITCH or n.get("is_wildcard"):
+        if int(n.get("midi_pitch", 0)) == WILDCARD_PITCH or n.get("is_wildcard"):
             continue
         by_measure.setdefault(m, []).append((float(n["score_time_sec"]), _midi_name(int(n["midi_pitch"]))))
     out: dict[int, list[str]] = {}
@@ -458,7 +458,7 @@ The packet above is a low-resolution MAP — it deliberately does NOT include pe
 def build_evidence_packet(*, store: SessionStore, storage: ObjectStorage, manifest: SessionManifest) -> SessionManifest:
     from masterclass.core.played_range import derive_played_range
     from masterclass.engine.aligned_notes import load_aligned_notes
-    from masterclass.engine.audio_truth import _WILDCARD_PITCH, _load_score_notes_from_musicxml
+    from masterclass.engine.score_reading import WILDCARD_PITCH, load_score_notes_from_musicxml
 
     analysis_key = ArtifactCatalog(manifest).analysis_json()
     if not analysis_key:
@@ -486,7 +486,7 @@ def build_evidence_packet(*, store: SessionStore, storage: ObjectStorage, manife
                 xml_key = manifest.artifacts[k]
                 break
         if xml_key:
-            sm_notes = _load_score_notes_from_musicxml(storage.read_bytes(xml_key))
+            sm_notes = load_score_notes_from_musicxml(storage.read_bytes(xml_key))
     except Exception:
         sm_notes = []
     score_notes_in_range = played_range.filter_by_measure(sm_notes, key="measure")
@@ -497,7 +497,7 @@ def build_evidence_packet(*, store: SessionStore, storage: ObjectStorage, manife
         m = _coerce_int(n.get("measure"))
         if m is None:
             continue
-        if int(n.get("midi_pitch", 0)) == _WILDCARD_PITCH or n.get("is_wildcard"):
+        if int(n.get("midi_pitch", 0)) == WILDCARD_PITCH or n.get("is_wildcard"):
             omr_empty_measures.add(m)
 
     # Perf-time envelope of the played range (for scoping ranked-regions).

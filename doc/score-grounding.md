@@ -22,7 +22,7 @@ Two *distinct* defects, both real, found in Bach BWV 1001 Adagio m.13:
 | Defect | Example | Layer |
 |---|---|---|
 | **Pitch/accidental OMR error** | Score chord A3+**Gb4**+**Eb5** (MIDI 57,66,75); Audiveris read A3+**G4**+**E5** (57,**67**,**76**) — both upper notes a semitone high (dropped flats). | OMR accuracy |
-| **Ornament data loss** | Teacher claimed a "trill on G5" that isn't there. The MusicXML has `<trill-mark>`, but our parser (`audio_truth._load_score_notes_from_musicxml`) extracts pitch only and **discards all ornaments/ties/articulations**, so the teacher has no ornament ground truth and guesses. | Parser fidelity |
+| **Ornament data loss** | Teacher claimed a "trill on G5" that isn't there. The MusicXML has `<trill-mark>`, but our parser (`score_reading.load_score_notes_from_musicxml`) extracts pitch only and **discards all ornaments/ties/articulations**, so the teacher has no ornament ground truth and guesses. | Parser fidelity |
 
 Compounding factors:
 - **Chat ships no score image** (`teach_chat.py:298` — "score page images are NOT

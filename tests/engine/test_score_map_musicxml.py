@@ -3,7 +3,7 @@
 Pre-fix, ``build_score_map`` insisted on a ``reference/midi`` artifact
 even though masterclasses created from PDF+OMR never produce one. The
 fix is to parse MusicXML directly via
-``audio_truth._load_score_notes_from_musicxml``. This test feeds a tiny
+``score_reading.load_score_notes_from_musicxml``. This test feeds a tiny
 MusicXML through the real ``build_score_map`` -- no MIDI artifact in
 the manifest -- and asserts the result has ``notes`` and ``bars``.
 """
