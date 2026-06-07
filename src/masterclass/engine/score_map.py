@@ -559,7 +559,8 @@ def _build_notes(
     Each ``score_notes`` row has the shape produced by
     ``score_reading.load_score_notes_from_musicxml``: at minimum
     ``score_time_sec``, ``midi_pitch``, ``measure``, plus optional
-    ``duration_sec`` / ``track_name`` / ``staff_index``.
+    ``duration_sec`` / ``track_name`` / ``staff_index`` / notation fields.
+    Notation fields are copied to emitted rows only when present.
 
     Previously this function parsed pretty_midi and derived measure from
     ``midi.get_downbeats()``. We now trust the MusicXML ``measure`` field
@@ -570,6 +571,31 @@ def _build_notes(
 
     if not score_notes:
         raise RuntimeError("score has no notes (MusicXML parse returned empty)")
+
+    def _notation_values(notes: list[dict[str, Any]], key: str) -> list[str]:
+        values: list[str] = []
+        for note in notes:
+            raw = note.get(key)
+            if not raw:
+                continue
+            items = raw if isinstance(raw, (list, tuple)) else [raw]
+            for item in items:
+                value = str(item)
+                if value and value not in values:
+                    values.append(value)
+        return values
+
+    def _tied_value(notes: list[dict[str, Any]]) -> str | None:
+        values = {str(note.get("tied")).lower() for note in notes if note.get("tied")}
+        if "start" in values and "stop" in values:
+            return "continue"
+        if "continue" in values:
+            return "continue"
+        if "start" in values:
+            return "start"
+        if "stop" in values:
+            return "stop"
+        return None
 
     notes_by_measure: dict[int, list[dict[str, Any]]] = {}
     for n in score_notes:
@@ -592,12 +618,21 @@ def _build_notes(
     events_by_score_time: dict[float, list[dict[str, Any]]] = {}
     for note in score_notes:
         key = round(float(note["score_time_sec"]), config.chord_time_round_digits)
-        events_by_score_time.setdefault(key, []).append({
+        event = {
             "start": float(note["score_time_sec"]),
             "pitch": int(note["midi_pitch"]),
             "name": pretty_midi.note_number_to_name(int(note["midi_pitch"])),
             "measure": int(note.get("measure") or 0),
-        })
+        }
+        ornaments = _notation_values([note], "ornaments")
+        articulations = _notation_values([note], "articulations")
+        if ornaments:
+            event["ornaments"] = ornaments
+        if articulations:
+            event["articulations"] = articulations
+        if note.get("tied"):
+            event["tied"] = str(note["tied"])
+        events_by_score_time.setdefault(key, []).append(event)
 
     align_lookup, align_conf, align_dwell = _aligned_lookups(aligned_notes, config=config)
     bar_by_measure = {int(bar["midi_measure"]): bar for bar in bars}
@@ -635,32 +670,40 @@ def _build_notes(
             nx1 = float(x0) + ((index + 1) / n_events) * bar_width
             lookup_key = round(float(score_time), config.align_score_time_round_digits)
             perf_time = align_lookup.get(lookup_key)
-            out.append(
-                {
-                    "note_id": make_note_id(measure, beat, names),
-                    "system": bar["system"],
-                    "measure": bar["measure"],
-                    "midi_measure": measure,
-                    "beat_in_bar": round(beat, 2),
-                    "score_time": round(float(score_time), 3),
-                    "perf_time": round(float(perf_time), 3) if perf_time is not None else None,
-                    "x_frac": round(nx0, 4),
-                    "x_frac_end": round(nx1, 4),
-                    "names": names,
-                    "pitch_midi": pitches[0] if len(pitches) == 1 else pitches,
-                    "midi_pitches": pitches,
-                    "is_chord": len(notes_at) > 1,
-                    "align_confidence": align_conf.get(lookup_key, "none"),
-                    "align_dwell_sec": align_dwell.get(lookup_key, 0.0),
-                    # Legacy aliases; will be removed once consumers migrate
-                    # to ``align_confidence`` / ``align_dwell_sec``.
-                    "hmm_confidence": align_conf.get(lookup_key, "none"),
-                    "hmm_dwell_sec": align_dwell.get(lookup_key, 0.0),
-                    "interpolated": False,
-                    "is_bar_anchor": index == 0,
-                    "confidence": "high" if index == 0 else align_conf.get(lookup_key, "none"),
-                }
-            )
+            row = {
+                "note_id": make_note_id(measure, beat, names),
+                "system": bar["system"],
+                "measure": bar["measure"],
+                "midi_measure": measure,
+                "beat_in_bar": round(beat, 2),
+                "score_time": round(float(score_time), 3),
+                "perf_time": round(float(perf_time), 3) if perf_time is not None else None,
+                "x_frac": round(nx0, 4),
+                "x_frac_end": round(nx1, 4),
+                "names": names,
+                "pitch_midi": pitches[0] if len(pitches) == 1 else pitches,
+                "midi_pitches": pitches,
+                "is_chord": len(notes_at) > 1,
+                "align_confidence": align_conf.get(lookup_key, "none"),
+                "align_dwell_sec": align_dwell.get(lookup_key, 0.0),
+                # Legacy aliases; will be removed once consumers migrate
+                # to ``align_confidence`` / ``align_dwell_sec``.
+                "hmm_confidence": align_conf.get(lookup_key, "none"),
+                "hmm_dwell_sec": align_dwell.get(lookup_key, 0.0),
+                "interpolated": False,
+                "is_bar_anchor": index == 0,
+                "confidence": "high" if index == 0 else align_conf.get(lookup_key, "none"),
+            }
+            ornaments = _notation_values(notes_at, "ornaments")
+            articulations = _notation_values(notes_at, "articulations")
+            tied = _tied_value(notes_at)
+            if ornaments:
+                row["ornaments"] = ornaments
+            if articulations:
+                row["articulations"] = articulations
+            if tied is not None:
+                row["tied"] = tied
+            out.append(row)
     out.sort(key=lambda row: (int(row["midi_measure"]), float(row["score_time"]), str(row["note_id"])))
     return out
 

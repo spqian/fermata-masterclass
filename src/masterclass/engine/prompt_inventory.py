@@ -34,9 +34,27 @@ def build_score_note_inventory(
         for n in sorted(notes_by_bar[b], key=lambda x: x.get("score_time", 0)):
             names = "+".join(n.get("names") or [])
             tag = " [chord]" if n.get("is_chord") else ""
-            lines.append(f"  - `{n['note_id']}` beat {n.get('beat_in_bar')} : {names}{tag} — perf_time={n.get('perf_time')}s")
+            notation_tag = _notation_tag(n)
+            lines.append(f"  - `{n['note_id']}` beat {n.get('beat_in_bar')} : {names}{tag}{notation_tag} — perf_time={n.get('perf_time')}s")
         lines.append("")
     return "\n".join(lines)
+
+
+def _notation_tag(note: dict[str, Any]) -> str:
+    items: list[str] = []
+    for key in ("ornaments", "articulations"):
+        raw = note.get(key)
+        if not raw:
+            continue
+        values = raw if isinstance(raw, (list, tuple)) else [raw]
+        for value in values:
+            item = str(value)
+            if item and item not in items:
+                items.append(item)
+    tied = note.get("tied")
+    if tied:
+        items.append(f"tie:{tied}")
+    return f" [{','.join(items)}]" if items else ""
 
 
 def _measure_bound(value: int | None, score_map: dict, keys: tuple[str, ...], *, default: int | None) -> int | None:

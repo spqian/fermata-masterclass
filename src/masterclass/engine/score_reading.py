@@ -12,16 +12,54 @@ def load_score_notes_from_musicxml(xml_bytes: bytes) -> list[dict[str, Any]]:
     """Extract note events from a MusicXML (.xml/.musicxml) or MXL (.mxl) file.
 
     Returns the same shape as :func:`_load_score_notes` so the matcher can
-    consume either source interchangeably. Wall-clock time is derived from
-    metronome marks (``<sound tempo="...">``) -- when MusicXML has no tempo
-    annotation, defaults to 120 qpm (the matcher's EMA lag tracker absorbs
-    moderate tempo error anyway since it follows the actual performance).
+    consume either source interchangeably. Optional notation fields
+    (``ornaments``, ``articulations``, ``tied``) are omitted when absent.
+    Wall-clock time is derived from metronome marks (``<sound tempo="...">``)
+    -- when MusicXML has no tempo annotation, defaults to 120 qpm (the
+    matcher's EMA lag tracker absorbs moderate tempo error anyway since it
+    follows the actual performance).
     """
     import xml.etree.ElementTree as ET
     import zipfile
 
     def _local(tag: str) -> str:
         return tag.rsplit("}", 1)[-1]
+
+    def _notation_tag_names(note: Any, container_name: str, *, strip_mark: bool = False) -> list[str]:
+        names: list[str] = []
+        for notations in (c for c in list(note) if _local(c.tag) == "notations"):
+            for container in (c for c in list(notations) if _local(c.tag) == container_name):
+                for child in list(container):
+                    name = _local(child.tag).lower()
+                    if strip_mark and name.endswith("-mark"):
+                        name = name[:-5]
+                    if name and name not in names:
+                        names.append(name)
+        return names
+
+    def _tie_state(note: Any) -> str | None:
+        tie_types = [
+            str(c.get("type")).lower()
+            for c in list(note)
+            if _local(c.tag) == "tie" and c.get("type")
+        ]
+        if not tie_types:
+            for notations in (c for c in list(note) if _local(c.tag) == "notations"):
+                tie_types.extend(
+                    str(c.get("type")).lower()
+                    for c in list(notations)
+                    if _local(c.tag) == "tied" and c.get("type")
+                )
+        types = set(tie_types)
+        if "start" in types and "stop" in types:
+            return "continue"
+        if "continue" in types:
+            return "continue"
+        if "start" in types:
+            return "start"
+        if "stop" in types:
+            return "stop"
+        return None
 
     # MXL files are zip archives containing one or more .xml documents.
     if zipfile.is_zipfile(io.BytesIO(xml_bytes)):
@@ -128,14 +166,24 @@ def load_score_notes_from_musicxml(xml_bytes: bytes) -> list[dict[str, Any]]:
                             # lead note (not the post-advance cursor position).
                             note_start_qtr = prev_note_start_qtr if is_chord else cursor_qtr
                             score_time_sec = (note_start_qtr * 60.0) / tempo_qpm
-                            out.append({
+                            note_row: dict[str, Any] = {
                                 "score_time_sec": score_time_sec,
                                 "midi_pitch": int(midi),
                                 "staff_index": staff_index,
                                 "track_name": f"part{part_idx}_voice{voice}_staff{staff_index}",
                                 "duration_sec": (dur_qtr * 60.0) / tempo_qpm,
                                 "measure": measure_number,
-                            })
+                            }
+                            ornaments = _notation_tag_names(el, "ornaments", strip_mark=True)
+                            articulations = _notation_tag_names(el, "articulations")
+                            tied = _tie_state(el)
+                            if ornaments:
+                                note_row["ornaments"] = ornaments
+                            if articulations:
+                                note_row["articulations"] = articulations
+                            if tied is not None:
+                                note_row["tied"] = tied
+                            out.append(note_row)
                             notes_emitted_for_measure += 1
                     if not is_chord and not is_grace:
                         prev_note_start_qtr = cursor_qtr
@@ -168,5 +216,4 @@ def load_score_notes_from_musicxml(xml_bytes: bytes) -> list[dict[str, Any]]:
             current_time_qtr = measure_start_qtr + measure_length_qtr
     out.sort(key=lambda x: (x["score_time_sec"], x["midi_pitch"]))
     return out
-
 
