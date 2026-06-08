@@ -25,17 +25,53 @@ IDENTIFY_CHORD_SCHEMA = {
         "midi_measure": {"type": "integer", "description": "instead of notes, pull the chord's notes from the score at this measure"},
         "beat": {"type": "number", "description": "with midi_measure: the beat the chord sounds on (default: the downbeat / earliest)"},
         "beat_window": {"type": "number", "description": "with midi_measure+beat: gather notes within +/- this many beats (default 0.25, to catch a rolled chord)"},
+        "key": {"type": "string", "description": "key signature for enharmonic spelling, e.g. 'g minor', 'Bb major', 'D' (flat keys -> flats, sharp keys -> sharps). Defaults to the piece's key from the score."},
     },
 }
 DESCRIPTION = (
     "Deterministically NAME a chord from its notes (music theory, not ear). Pass `notes` you read off the "
     "score image (e.g. ['D4','F4','A4']) OR `midi_measure`(+`beat`) to pull them from the score. Returns root, "
-    "quality, full name (e.g. 'D minor', 'Eb diminished 7'), bass note and inversion. Use this for ANY chord "
-    "name instead of guessing - models name chords unreliably. args: {notes[]} or {midi_measure, beat?}"
+    "quality, full name (e.g. 'D minor', 'Eb diminished 7'), bass note and inversion, spelled per the piece's "
+    "key signature (flat vs sharp). Use this for ANY chord name instead of guessing - models name chords "
+    "unreliably. args: {notes[]} or {midi_measure, beat?}, optional {key}"
 )
 
 _PC_BY_LETTER = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+_SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+_FLAT_MAJOR = {"f", "bb", "eb", "ab", "db", "gb", "cb"}
+_FLAT_MINOR = {"d", "g", "c", "f", "bb", "eb", "ab"}
+_SHARP_MAJOR = {"g", "d", "a", "e", "b", "f#", "c#"}
+_SHARP_MINOR = {"e", "b", "f#", "c#", "g#", "d#", "a#"}
+
+
+def _prefers_sharps(key: str | None) -> bool | None:
+    """True for sharp keys, False for flat keys, None for neutral/unknown (C major, a minor)."""
+    if not key:
+        return None
+    k = key.strip().lower().replace("-", " ").replace("_", " ")
+    parts = k.split()
+    if not parts:
+        return None
+    tonic = parts[0]
+    mode = parts[1] if len(parts) > 1 else "major"
+    if mode.startswith("min"):
+        if tonic in _FLAT_MINOR:
+            return False
+        if tonic in _SHARP_MINOR:
+            return True
+    else:
+        if tonic in _FLAT_MAJOR:
+            return False
+        if tonic in _SHARP_MAJOR:
+            return True
+    return None
+
+
+def _name_pc(pc: int, prefer_sharps: bool | None) -> str:
+    table = _SHARP_NAMES if prefer_sharps else _FLAT_NAMES
+    return table[pc % 12]
 
 # (display quality, suffix) -> interval set from root
 _TRIADS: list[tuple[str, frozenset[int]]] = [
@@ -88,13 +124,14 @@ def _parse_note(value: Any) -> tuple[int, int | None, str | None] | None:
     return pc, (int(octv) if octv is not None else None), spelling
 
 
-def _spell_root(pc: int, spellings_by_pc: dict[int, str]) -> str:
+def _spell_root(pc: int, spellings_by_pc: dict[int, str], prefer_sharps: bool | None) -> str:
     if pc in spellings_by_pc:
         return spellings_by_pc[pc]
-    return _FLAT_NAMES[pc % 12]
+    return _name_pc(pc, prefer_sharps)
 
 
-def identify_chord_from_pitches(raw_notes: list[Any]) -> dict[str, Any]:
+def identify_chord_from_pitches(raw_notes: list[Any], key: str | None = None) -> dict[str, Any]:
+    prefer_sharps = _prefers_sharps(key)
     parsed = [p for p in (_parse_note(n) for n in raw_notes) if p is not None]
     if not parsed:
         return {"error": "no parseable notes; pass names like 'D4','F4','A4' or MIDI numbers"}
@@ -111,14 +148,16 @@ def identify_chord_from_pitches(raw_notes: list[Any]) -> dict[str, Any]:
     note_names_used = []
     seen = set()
     for pc, octv, spelling in parsed:
-        label = (spelling or _FLAT_NAMES[pc]) + (str(octv) if octv is not None else "")
+        label = (spelling or _name_pc(pc, prefer_sharps)) + (str(octv) if octv is not None else "")
         if label not in seen:
             seen.add(label); note_names_used.append(label)
 
     base: dict[str, Any] = {"notes_used": note_names_used, "pitch_classes": sorted(pcset)}
+    if key:
+        base["key"] = key
 
     if len(pcset) < 2:
-        base.update({"name": _spell_root(next(iter(pcset)), spellings_by_pc), "quality": "single pitch",
+        base.update({"name": _spell_root(next(iter(pcset)), spellings_by_pc, prefer_sharps), "quality": "single pitch",
                      "confident": False, "reason": "only one distinct pitch class"})
         return base
     if len(pcset) == 2:
@@ -126,7 +165,7 @@ def identify_chord_from_pitches(raw_notes: list[Any]) -> dict[str, Any]:
         iv = min((b - a) % 12, (a - b) % 12)
         names = {1: "minor 2nd", 2: "major 2nd", 3: "minor 3rd", 4: "major 3rd", 5: "perfect 4th",
                  6: "tritone", 7: "perfect 5th"}
-        base.update({"name": f"{_spell_root(a, spellings_by_pc)}+{_spell_root(b, spellings_by_pc)} dyad",
+        base.update({"name": f"{_spell_root(a, spellings_by_pc, prefer_sharps)}+{_spell_root(b, spellings_by_pc, prefer_sharps)} dyad",
                      "quality": f"interval ({names.get(iv, str(iv)+' semitones')})", "confident": False,
                      "reason": "two notes do not determine a chord; need 3+"})
         return base
@@ -142,14 +181,14 @@ def identify_chord_from_pitches(raw_notes: list[Any]) -> dict[str, Any]:
                 exact.append((quality, root, tmpl))
 
     def _finish(quality: str, root: int, tmpl: frozenset[int], confident: bool, extra: dict[str, Any] | None = None) -> dict[str, Any]:
-        root_name = _spell_root(root, spellings_by_pc)
+        root_name = _spell_root(root, spellings_by_pc, prefer_sharps)
         out = dict(base)
         out["root"] = root_name
         out["quality"] = quality
         out["name"] = f"{root_name} {quality}".strip()
         out["confident"] = confident
         if bass_pc is not None:
-            bass_name = _spell_root(bass_pc, spellings_by_pc)
+            bass_name = _spell_root(bass_pc, spellings_by_pc, prefer_sharps)
             out["bass_note"] = bass_name
             inv_iv = (bass_pc - root) % 12
             out["inversion"] = _INVERSION_LABEL.get(inv_iv, "root position" if inv_iv == 0 else "inversion")
@@ -167,7 +206,7 @@ def identify_chord_from_pitches(raw_notes: list[Any]) -> dict[str, Any]:
         ambiguous = len({c[1] for c in exact}) > 1
         extra = None
         if ambiguous:
-            alts = sorted({f"{_spell_root(r, spellings_by_pc)} {q}" for q, r, _t in exact})
+            alts = sorted({f"{_spell_root(r, spellings_by_pc, prefer_sharps)} {q}" for q, r, _t in exact})
             extra = {"enharmonic_alternates": alts,
                      "note": "this chord is symmetric; alternate spellings name the same pitches — use the key context to choose."}
         return _finish(chosen[0], chosen[1], chosen[2], True, extra)
@@ -188,7 +227,7 @@ def identify_chord_from_pitches(raw_notes: list[Any]) -> dict[str, Any]:
             add_labels = [add_names.get(d, f"add{d}") for d in adds]
             full_quality = quality + (" " + " ".join(add_labels) if add_labels else "")
             return _finish(full_quality, root, tmpl, True,
-                           {"added_tones": [_FLAT_NAMES[(root + d) % 12] for d in adds]})
+                           {"added_tones": [_name_pc((root + d) % 12, prefer_sharps) for d in adds]})
 
     # Still nothing: report the closest template (handles a dropped/extra OMR note).
     best = None
@@ -205,8 +244,8 @@ def identify_chord_from_pitches(raw_notes: list[Any]) -> dict[str, Any]:
     if best and best[0] >= 0.5:
         _score, quality, root, tmpl, missing, extra_n = best
         extra = {"approximate": True,
-                 "missing_notes": [_FLAT_NAMES[p] for p in missing],
-                 "extra_notes": [_FLAT_NAMES[p] for p in extra_n],
+                 "missing_notes": [_name_pc(p, prefer_sharps) for p in missing],
+                 "extra_notes": [_name_pc(p, prefer_sharps) for p in extra_n],
                  "note": "no exact chord matches these notes (an OMR-dropped or passing note?); closest shown — verify against the score image."}
         return _finish(quality, root, tmpl, False, extra)
 
@@ -239,6 +278,14 @@ def _notes_from_score(storage: ObjectStorage, session: SessionRef, midi_measure:
     return names, None
 
 
+def _score_key(storage: ObjectStorage, session: SessionRef) -> str | None:
+    sm = read_json(storage, session, "score/score_map.json", None)
+    if isinstance(sm, dict):
+        k = sm.get("key")
+        return str(k) if k else None
+    return None
+
+
 def identify_chord(storage: ObjectStorage, session: SessionRef, args: dict[str, Any]) -> dict[str, Any]:
     raw = args.get("notes")
     source = "provided"
@@ -253,6 +300,8 @@ def identify_chord(storage: ObjectStorage, session: SessionRef, args: dict[str, 
         source = f"score m{int(args['midi_measure'])}" + (f" b{beat}" if beat is not None else " (downbeat)")
     if not isinstance(raw, list):
         return {"error": "`notes` must be a list of note names or MIDI numbers"}
-    result = identify_chord_from_pitches(raw)
+    # Spell the chord per the piece's key (flat vs sharp). Caller may override.
+    key = args.get("key") or _score_key(storage, session)
+    result = identify_chord_from_pitches(raw, key=key)
     result["source"] = source
     return result
