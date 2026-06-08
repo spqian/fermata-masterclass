@@ -1719,7 +1719,7 @@ def create_app():
         from masterclass.engine.prompt_inventory import build_score_note_inventory
         from masterclass.engine.teach_lesson import (
             _frame_keys,
-            _read_prior_context,
+            _build_student_memory,
             _read_score_map,
             _score_image_keys,
             TeachConfig,
@@ -1746,7 +1746,7 @@ def create_app():
         except Exception as exc:
             inventory = f"(inventory unavailable: {exc})"
         try:
-            prior_context = _read_prior_context(storage, manifest)
+            prior_context = _build_student_memory(storage, manifest)
         except Exception as exc:
             prior_context = f"(prior context unavailable: {exc})"
 

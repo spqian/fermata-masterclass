@@ -100,7 +100,7 @@ def teach_lesson(
             + evidence_digest
         )
     inventory = build_score_note_inventory(score_map, first_measure=first_measure, last_measure=last_measure) if score_map else ""
-    prior_context = _read_prior_context(storage, manifest, first_measure=first_measure, last_measure=last_measure)
+    prior_context = _build_student_memory(storage, manifest)
 
     audio_key = manifest.artifacts.get("artifacts/audio_16k.wav") or manifest.artifacts.get("artifacts/audio.wav")
     if not audio_key:
@@ -307,7 +307,7 @@ def _build_user_contents(
         f"Instrument: {manifest.instrument or manifest.instrument_profile or '(unspecified)'}\n"
         f"Measures: {manifest.metadata.get('first_measure')}–{manifest.metadata.get('last_measure')}\n"
         f"Student notes: {(manifest.notes or '(none)').strip()}\n",
-        "# Prior takes of this piece\n\n" + (prior_context or "(no prior lessons)") + "\n",
+        "# Your memory of this student (tendencies from prior takes — things to check, not facts about today)\n\n" + (prior_context or "(no prior lessons)") + "\n",
         "# Recording (audio)\n",
     ])
 
@@ -491,20 +491,21 @@ def _read_score_map(storage: ObjectStorage, store: SessionStore, manifest: Sessi
     return {}
 
 
-def _read_prior_context(
+def _build_student_memory(
     storage: ObjectStorage,
     manifest: SessionManifest,
-    *,
-    first_measure: int | None = None,
-    last_measure: int | None = None,
 ) -> str:
-    """Return the prior-lessons context formatted as Markdown the teacher can act on.
+    """Synthesize prior lessons into MEMORY ABOUT THE STUDENT — durable traits and
+    tendencies, not verbatim measure-anchored comments.
 
-    Specific past comments are SCOPED to the current take's measure range. Prior
-    comments about measures the student is not playing this time (e.g. an earlier
-    take of mm.1-8 when this take is mm.9-15) are dropped: injecting them primes
-    the teacher to transplant those defects (a trill flagged in m.8) onto unrelated
-    notes here. High-level themes (areas_to_develop) still carry the continuity.
+    A real teacher coming back to a student remembers "they tend to rush fast
+    runs" or "their trills can get frantic" — student-level tendencies they LISTEN
+    FOR — not "m.5 beat 2 was sharp". Feeding the raw per-measure prior comments
+    made the model affinitize to that text and transplant a past defect (a trill in
+    an earlier take's m.8) onto an unrelated note here. So we abstract: aggregate the
+    recurring development *themes* and noted strengths across takes, and frame them
+    explicitly as MEMORY to be checked — with permission to report improvement or
+    simply not mention a tendency that isn't present today.
     """
     key = manifest.artifacts.get("context/prior_lessons.json")
     if not (key and storage.exists(key)):
@@ -517,76 +518,78 @@ def _read_prior_context(
     if not lessons:
         return "(no prior lessons — this is the first take of this piece)"
 
-    def _in_range(measure: Any) -> bool:
-        if first_measure is None or last_measure is None:
-            return True
-        try:
-            m = int(measure)
-        except (TypeError, ValueError):
-            return False
-        return first_measure <= m <= last_measure
+    ordered = sorted(lessons, key=lambda l: str(l.get("created_at") or ""))
+
+    def _norm(text: str) -> str:
+        return " ".join(str(text).strip().lower().split())
+
+    # Aggregate recurring development themes (areas_to_develop focuses) across takes.
+    theme_count: dict[str, int] = {}
+    theme_display: dict[str, str] = {}
+    theme_priority: dict[str, str] = {}
+    for lesson in ordered:
+        prior_lesson = lesson.get("lesson") or {}
+        for a in (prior_lesson.get("areas_to_develop") or []):
+            focus = (a.get("focus") if isinstance(a, dict) else a) or ""
+            focus = str(focus).strip()
+            if not focus:
+                continue
+            k = _norm(focus)
+            theme_count[k] = theme_count.get(k, 0) + 1
+            theme_display.setdefault(k, focus)
+            if isinstance(a, dict) and a.get("priority"):
+                theme_priority[k] = str(a.get("priority"))
+
+    # Aggregate noted strengths (what_works) across takes, deduped.
+    strengths: list[str] = []
+    seen_str: set[str] = set()
+    for lesson in ordered:
+        prior_lesson = lesson.get("lesson") or {}
+        for item in (prior_lesson.get("what_works") or []):
+            s = str(item).strip()
+            if s and _norm(s) not in seen_str:
+                seen_str.add(_norm(s))
+                strengths.append(s)
+
+    recent = ordered[-1]
+    recent_when = (recent.get("created_at") or "")[:10] or "(unknown date)"
+    recent_summary = str(recent.get("summary") or "").strip()
 
     lines: list[str] = []
-    lines.append(f"This is take #{len(lessons) + 1} of this piece. {len(lessons)} previous take(s) on record:")
+    lines.append(
+        f"This is take #{len(ordered) + 1} of this piece with this student. "
+        "The notes below are your MEMORY of working with them on prior takes — tendencies and themes, "
+        "NOT facts about today's performance."
+    )
     lines.append("")
-    for idx, lesson in enumerate(lessons, start=1):
-        when = (lesson.get("created_at") or "")[:10] or "(unknown date)"
-        bars = ""
-        f, l = lesson.get("first_measure"), lesson.get("last_measure")
-        if f or l:
-            bars = f" (bars {f or '?'}–{l or '?'})"
-        lines.append(f"## Prior take #{idx} — {when}{bars}")
-        student_notes = (lesson.get("notes") or "").strip()
-        if student_notes:
-            lines.append(f"Student's stated focus: {student_notes!r}")
-        if lesson.get("summary"):
-            lines.append(f"Teacher's summary last time: {lesson['summary']}")
-        prior_lesson = lesson.get("lesson") or {}
-        if prior_lesson.get("artistic_summary"):
-            lines.append(f"Artistic reading last time: {prior_lesson['artistic_summary']}")
-        what_works = prior_lesson.get("what_works") or []
-        if what_works:
-            lines.append("What was working last time:")
-            for item in what_works[:8]:
-                lines.append(f"  - {item}")
-        areas = prior_lesson.get("areas_to_develop") or []
-        if areas:
-            lines.append("Areas to develop last time (general themes — CHECK IF THEY IMPROVED; do NOT assume the same defect recurs on a specific note here):")
-            for a in areas[:8]:
-                if isinstance(a, dict):
-                    focus = a.get("focus") or "(unnamed)"
-                    pri = a.get("priority") or "?"
-                    ex = a.get("exercise") or ""
-                    lines.append(f"  - [{pri}] {focus}: {ex}")
-                else:
-                    lines.append(f"  - {a}")
-        practice = prior_lesson.get("this_week_practice") or []
-        if practice:
-            lines.append("Last time's prescribed practice (DID THE STUDENT FOLLOW IT?):")
-            for p in practice[:8]:
-                lines.append(f"  - {p}")
-        next_take = prior_lesson.get("next_take")
-        if next_take:
-            lines.append(f"Last time's 'for next take' note: {next_take}")
-        comments = lesson.get("teacher_comments") or []
-        # Show only alert + warn comments (info is usually camera-angle noise),
-        # AND only those whose measure falls within THIS take's range — a prior
-        # comment about a measure the student isn't playing now must not be
-        # transplanted onto a note here.
-        meaningful = [
-            c for c in comments
-            if (c.get("severity") or "").lower() in ("alert", "warn") and _in_range(c.get("measure"))
-        ]
-        if meaningful:
-            lines.append("Specific comments from last time THAT FALL IN THIS TAKE'S measures (alert/warn only):")
-            for c in meaningful[:15]:
-                sev = (c.get("severity") or "").upper()
-                m = c.get("measure")
-                summ = c.get("summary") or "(no summary)"
-                lines.append(f"  - [{sev}] m{m}: {summ}")
-        elif comments:
-            lines.append("(Prior comments were about other measures, not the passage in this take — not listed; do not carry them over.)")
+    if theme_count:
+        lines.append("Tendencies you've been developing together (most persistent first — things to LISTEN FOR, not assume):")
+        for k, _cnt in sorted(theme_count.items(), key=lambda kv: -kv[1]):
+            takes = theme_count[k]
+            pri = theme_priority.get(k)
+            tag = f" [{pri} priority]" if pri else ""
+            seen_note = f" (came up in {takes} prior take{'s' if takes != 1 else ''})"
+            lines.append(f"  - {theme_display[k]}{tag}{seen_note}")
         lines.append("")
+    if strengths:
+        lines.append("Strengths you've noted before:")
+        for s in strengths[:8]:
+            lines.append(f"  - {s}")
+        lines.append("")
+    if recent_summary:
+        lines.append(f"Your overall read after the most recent take ({recent_when}): {recent_summary}")
+        lines.append("")
+    lines.append(
+        "How to use this memory (IMPORTANT):\n"
+        "- This is MEMORY, not a description of today. Do NOT assume any of these tendencies is present in this take.\n"
+        "- Listen first (your first-listen assessment above is what you actually heard today). Where a remembered "
+        "tendency GENUINELY appears, address it — and say whether it has improved, stayed the same, or regressed since.\n"
+        "- Where a remembered tendency does NOT appear today, it is GOOD to say so (note the improvement in what_works) "
+        "or simply not mention it. You are free to decide a past issue is resolved.\n"
+        "- NEVER assert a remembered issue on a specific note or measure unless you actually hear/see/measure it there "
+        "in THIS take. A memory that 'trills can get frantic' is not evidence that any particular note here has a trill "
+        "or that it was rushed — only your ears and tools for THIS take are."
+    )
     return "\n".join(lines).strip()
 
 
