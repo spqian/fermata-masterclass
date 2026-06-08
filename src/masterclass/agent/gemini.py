@@ -250,8 +250,11 @@ def _strip_code_fence(text: str) -> str:
 def _extract_calls_and_text(response: Any) -> tuple[list[Any], str]:
     calls: list[Any] = []
     text_parts: list[str] = []
-    for candidate in response.candidates or []:
-        for part in candidate.content.parts or []:
+    for candidate in getattr(response, "candidates", None) or []:
+        content = getattr(candidate, "content", None)
+        if content is None:
+            continue
+        for part in getattr(content, "parts", None) or []:
             if getattr(part, "function_call", None):
                 calls.append(part.function_call)
             if getattr(part, "text", None):
