@@ -179,7 +179,7 @@ class SharedKeyGeminiProvider:
         log = _logging.getLogger("masterclass.agent.gemini")
 
         last_error: Exception | None = None
-        max_attempts = 5
+        max_attempts = max(1, int(os.environ.get("MASTERCLASS_LLM_MAX_RETRIES", "5")))
         for attempt in range(1, max_attempts + 1):
             try:
                 response = client.models.generate_content(model=model, contents=history + [content], config=config)
