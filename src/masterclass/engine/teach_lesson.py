@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -63,6 +63,12 @@ TEACH_RESPONSE_SCHEMA = {
 @dataclass(frozen=True)
 class TeachConfig:
     model: str = "gemini-2.5-pro"
+    # Pass 1 (fresh-ears musical first listen) runs on its own model: a light,
+    # single, no-tools call where 3.1 Pro's stronger musicianship shines, while
+    # the heavy tool-using Pass 2 stays on the more reliable 2.5 Pro.
+    musical_pass_model: str = field(
+        default_factory=lambda: os.environ.get("MASTERCLASS_MUSICAL_PASS_MODEL", "gemini-3.1-pro-preview")
+    )
     max_score_pages: int = 8
     audio_max_bytes: int = 28 * 1024 * 1024
     max_tool_calls: int = 15
@@ -460,7 +466,7 @@ def _run_musical_pass(
             "This is your first listen. React as described in your instructions: give your honest musical assessment now."
         )
         text, usage, _tool_calls = provider.generate_with_tools(
-            model=config.model,
+            model=config.musical_pass_model or config.model,
             system_instruction=musical_system_instruction_for_profile(profile),
             contents=contents,
             tools=[],
