@@ -12,13 +12,22 @@ from masterclass.agent_tools.catalog import tool_catalog_text
 from masterclass.agent_tools.registry import default_tool_registry
 from masterclass.core.models import JobState, SessionManifest
 from masterclass.core.sessions import SessionStore
-from masterclass.engine.instruments import BUILTIN_PROFILES, load_instrument_profile, system_instruction_for_profile
+from masterclass.engine.instruments import (
+    BUILTIN_PROFILES,
+    load_instrument_profile,
+    musical_system_instruction_for_profile,
+    system_instruction_for_profile,
+)
 from masterclass.engine.prompt_evidence import build_evidence_digest
 from masterclass.engine.prompt_inventory import build_score_note_inventory
 from masterclass.storage.base import ObjectStorage
 
 
 TEACH_PROFILES = BUILTIN_PROFILES
+
+
+def _truthy(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 COMMENT_CATEGORIES = [
@@ -91,15 +100,36 @@ def teach_lesson(
             + evidence_digest
         )
     inventory = build_score_note_inventory(score_map, first_measure=first_measure, last_measure=last_measure) if score_map else ""
-    prior_context = _read_prior_context(storage, manifest)
+    prior_context = _read_prior_context(storage, manifest, first_measure=first_measure, last_measure=last_measure)
 
     audio_key = manifest.artifacts.get("artifacts/audio_16k.wav") or manifest.artifacts.get("artifacts/audio.wav")
     if not audio_key:
         raise ValueError("manifest is missing lesson audio")
 
+    two_pass = _truthy(os.environ.get("MASTERCLASS_TWO_PASS_TEACH", "true"))
+    first_listen = ""
+    musical_usage: Any | None = None
     uploaded: list[Any] = []
     contents: list[Any] = []
     try:
+        if two_pass:
+            first_listen, musical_usage = _run_musical_pass(
+                storage=storage,
+                store=store,
+                manifest=manifest,
+                provider=provider,
+                config=config,
+                profile=profile,
+                score_map=score_map,
+                audio_key=audio_key,
+                uploaded=uploaded,
+            )
+            if first_listen:
+                first_listen_key = store.artifact_key(manifest.session, "lesson/musical_first_listen.md")
+                storage.write_bytes(first_listen_key, first_listen.encode("utf-8"), content_type="text/markdown")
+                manifest.artifacts["lesson/musical_first_listen.md"] = first_listen_key
+            manifest.metadata["teach_first_listen_chars"] = len(first_listen)
+
         contents.extend(_build_user_contents(
             storage=storage,
             store=store,
@@ -114,6 +144,7 @@ def teach_lesson(
             score_pages=score_pages or [],
             score_layout=score_layout or [],
             uploaded=uploaded,
+            first_listen=first_listen,
         ))
 
         def run_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -167,6 +198,22 @@ def teach_lesson(
         "tool_calls": tool_calls,
     }
 
+    meta = {
+        "model": config.model,
+        "provider": provider.provider_name,
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "estimated_cost_usd": usage.estimated_cost_usd,
+        "score_image_count": _score_image_count(contents),
+        "n_tool_calls": len(tool_calls),
+        "n_turns": turns,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "two_pass": two_pass,
+    }
+    if musical_usage is not None:
+        meta["first_listen_input_tokens"] = musical_usage.input_tokens
+        meta["first_listen_output_tokens"] = musical_usage.output_tokens
+
     enriched = {
         "schema_version": 4,
         "summary": summary,
@@ -176,17 +223,7 @@ def teach_lesson(
         "measure_timestamps": measure_timestamps,
         "comments": comments,
         "dropped": result.get("dropped") or [],
-        "_meta": {
-            "model": config.model,
-            "provider": provider.provider_name,
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "estimated_cost_usd": usage.estimated_cost_usd,
-            "score_image_count": _score_image_count(contents),
-            "n_tool_calls": len(tool_calls),
-            "n_turns": turns,
-            "generated_at": datetime.now(UTC).isoformat(),
-        },
+        "_meta": meta,
     }
 
     enriched_key = store.artifact_key(manifest.session, "lesson/comments_enriched.json")
@@ -239,9 +276,31 @@ def _build_user_contents(
     score_pages: list[bytes],
     score_layout: list[dict[str, Any]],
     uploaded: list[Any],
+    first_listen: str | None = None,
 ) -> list[Any]:
     contents: list[Any] = [
         "# Evidence digest\n\n" + (evidence_digest or "(no deterministic evidence digest available)") + "\n",
+    ]
+    if first_listen:
+        contents.append(
+            "# Your first-listen musical assessment (your own ears, before any history or measurements)\n\n"
+            + first_listen
+            + "\n\nThis is what you genuinely heard on first listen, with no student history or measurements. "
+            "In this pass you VERIFY and SHARPEN it — you do NOT start over.\n\n"
+            "**HARD RULE — this prevents made-up criticism:** every comment in your final output must trace to EITHER "
+            "(a) an observation in your first-listen assessment above, OR (b) a fact you just confirmed this pass with a "
+            "measurement tool (inspect_intonation / measure_trill / measure_tempo / measure_dynamics / etc.). "
+            "If a claim is neither heard-on-first-listen nor tool-measured, DROP it. In particular you may NOT assert "
+            "that a note, accidental, or ornament is wrong or 'omitted' unless it appeared in your first listen or you "
+            "can measure it — no exceptions.\n\n"
+            "The student's history below tells you what to LISTEN for and whether PAST issues improved; it is NOT a "
+            "source of new defects to assert here. If a prior-lesson weakness (e.g. 'your trills were uneven in an "
+            "earlier passage') does not actually show up in THIS take, either say it improved or don't mention it — "
+            "do NOT transplant it onto a note here to keep the theme alive. Keep the genuine musical insights from your "
+            "first listen, ground the measurable ones with tools, drop what doesn't hold up, and add continuity only as "
+            "progress/regression on things you can actually hear or measure in this take.\n"
+        )
+    contents.extend([
         "# Recording briefing\n\n"
         f"Repertoire: {manifest.repertoire or '(unknown)'}\n"
         f"Movement: {manifest.movement or '(unknown)'}\n"
@@ -250,7 +309,7 @@ def _build_user_contents(
         f"Student notes: {(manifest.notes or '(none)').strip()}\n",
         "# Prior takes of this piece\n\n" + (prior_context or "(no prior lessons)") + "\n",
         "# Recording (audio)\n",
-    ]
+    ])
 
     audio_part = _file_part(storage, provider, audio_key, "audio/wav", config=config, uploaded=uploaded)
     if audio_part is not None:
@@ -309,6 +368,76 @@ def _build_user_contents(
     return contents
 
 
+def _run_musical_pass(
+    *,
+    storage: ObjectStorage,
+    store: SessionStore,
+    manifest: SessionManifest,
+    provider: LlmProvider,
+    config: TeachConfig,
+    profile: Any,
+    score_map: dict[str, Any],
+    audio_key: str,
+    uploaded: list[Any],
+) -> tuple[str, Any]:
+    del store
+    try:
+        first_measure = manifest.metadata.get("first_measure")
+        last_measure = manifest.metadata.get("last_measure")
+        if first_measure is None and score_map:
+            first_measure = score_map.get("first_measure")
+        if last_measure is None and score_map:
+            last_measure = score_map.get("last_measure")
+
+        contents: list[Any] = [
+            "# Recording briefing\n\n"
+            f"Repertoire: {manifest.repertoire or '(unknown)'}\n"
+            f"Movement: {manifest.movement or '(unknown)'}\n"
+            f"Instrument: {manifest.instrument or manifest.instrument_profile or profile.instrument or '(unspecified)'}\n"
+            f"Measures: {first_measure}-{last_measure}\n"
+            f"Student notes: {(manifest.notes or '(none)').strip()}\n",
+        ]
+
+        contents.append("# Score (the printed passage)\n")
+        try:
+            from masterclass.engine.score_images import build_played_range_score_images
+            band_images = build_played_range_score_images(storage=storage, manifest=manifest, score_map=score_map)
+        except Exception:
+            band_images = []
+        for label, png in band_images[: config.max_score_pages]:
+            contents.append(label)
+            contents.append({"mime_type": "image/png", "data": png, "label": label})
+
+        contents.append("# Recording (audio)\n")
+        audio_part = _file_part(storage, provider, audio_key, "audio/wav", config=config, uploaded=uploaded)
+        if audio_part is not None:
+            contents.append(audio_part)
+        else:
+            contents.append({"mime_type": "audio/wav", "data": storage.read_bytes(audio_key), "label": "lesson-audio"})
+
+        contents.append("# Sample video frames\n")
+        for index, key in enumerate(_frame_keys(storage, manifest, config.max_video_frames), start=1):
+            contents.append(f"video frame {index}: {key.rsplit('/', 1)[-1]}")
+            part = _file_part(storage, provider, key, "image/jpeg", config=config, uploaded=uploaded)
+            contents.append(part if part is not None else {"mime_type": "image/jpeg", "data": storage.read_bytes(key), "label": f"frame-{index}"})
+
+        contents.append(
+            "# Your task\n\n"
+            "This is your first listen. React as described in your instructions: give your honest musical assessment now."
+        )
+        text, usage, _tool_calls = provider.generate_with_tools(
+            model=config.model,
+            system_instruction=musical_system_instruction_for_profile(profile),
+            contents=contents,
+            tools=[],
+            max_tool_calls=0,
+            tool_executor=None,
+        )
+        return (text or "").strip(), usage
+    except Exception:
+        return "", None
+
+
 def _file_part(
     storage: ObjectStorage,
     provider: LlmProvider,
@@ -362,8 +491,21 @@ def _read_score_map(storage: ObjectStorage, store: SessionStore, manifest: Sessi
     return {}
 
 
-def _read_prior_context(storage: ObjectStorage, manifest: SessionManifest) -> str:
-    """Return the prior-lessons context formatted as Markdown the teacher can act on."""
+def _read_prior_context(
+    storage: ObjectStorage,
+    manifest: SessionManifest,
+    *,
+    first_measure: int | None = None,
+    last_measure: int | None = None,
+) -> str:
+    """Return the prior-lessons context formatted as Markdown the teacher can act on.
+
+    Specific past comments are SCOPED to the current take's measure range. Prior
+    comments about measures the student is not playing this time (e.g. an earlier
+    take of mm.1-8 when this take is mm.9-15) are dropped: injecting them primes
+    the teacher to transplant those defects (a trill flagged in m.8) onto unrelated
+    notes here. High-level themes (areas_to_develop) still carry the continuity.
+    """
     key = manifest.artifacts.get("context/prior_lessons.json")
     if not (key and storage.exists(key)):
         return "(no prior lessons — this is the first take of this piece)"
@@ -374,6 +516,16 @@ def _read_prior_context(storage: ObjectStorage, manifest: SessionManifest) -> st
     lessons = data.get("lessons") or []
     if not lessons:
         return "(no prior lessons — this is the first take of this piece)"
+
+    def _in_range(measure: Any) -> bool:
+        if first_measure is None or last_measure is None:
+            return True
+        try:
+            m = int(measure)
+        except (TypeError, ValueError):
+            return False
+        return first_measure <= m <= last_measure
+
     lines: list[str] = []
     lines.append(f"This is take #{len(lessons) + 1} of this piece. {len(lessons)} previous take(s) on record:")
     lines.append("")
@@ -399,7 +551,7 @@ def _read_prior_context(storage: ObjectStorage, manifest: SessionManifest) -> st
                 lines.append(f"  - {item}")
         areas = prior_lesson.get("areas_to_develop") or []
         if areas:
-            lines.append("Areas to develop last time (CHECK IF THESE IMPROVED):")
+            lines.append("Areas to develop last time (general themes — CHECK IF THEY IMPROVED; do NOT assume the same defect recurs on a specific note here):")
             for a in areas[:8]:
                 if isinstance(a, dict):
                     focus = a.get("focus") or "(unnamed)"
@@ -417,15 +569,23 @@ def _read_prior_context(storage: ObjectStorage, manifest: SessionManifest) -> st
         if next_take:
             lines.append(f"Last time's 'for next take' note: {next_take}")
         comments = lesson.get("teacher_comments") or []
-        # Show only alert + warn comments (info is usually camera-angle noise).
-        meaningful = [c for c in comments if (c.get("severity") or "").lower() in ("alert", "warn")]
+        # Show only alert + warn comments (info is usually camera-angle noise),
+        # AND only those whose measure falls within THIS take's range — a prior
+        # comment about a measure the student isn't playing now must not be
+        # transplanted onto a note here.
+        meaningful = [
+            c for c in comments
+            if (c.get("severity") or "").lower() in ("alert", "warn") and _in_range(c.get("measure"))
+        ]
         if meaningful:
-            lines.append(f"Specific comments last time ({len(meaningful)} of {len(comments)} surfaced; alert/warn only):")
+            lines.append("Specific comments from last time THAT FALL IN THIS TAKE'S measures (alert/warn only):")
             for c in meaningful[:15]:
                 sev = (c.get("severity") or "").upper()
                 m = c.get("measure")
                 summ = c.get("summary") or "(no summary)"
                 lines.append(f"  - [{sev}] m{m}: {summ}")
+        elif comments:
+            lines.append("(Prior comments were about other measures, not the passage in this take — not listed; do not carry them over.)")
         lines.append("")
     return "\n".join(lines).strip()
 

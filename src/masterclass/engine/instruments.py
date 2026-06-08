@@ -255,3 +255,15 @@ def system_instruction_for_profile(profile: InstrumentProfile, template: str | N
     if tool_catalog:
         instruction = instruction.rstrip() + "\n\n# Available investigation tools\n\n" + tool_catalog.strip() + "\n"
     return instruction
+
+
+def musical_system_instruction_for_profile(profile: InstrumentProfile) -> str:
+    """Fill the first-listen musical teach prompt from an instrument profile."""
+    from masterclass.prompts import load_teacher_musical_prompt
+
+    template = load_teacher_musical_prompt()
+    return template.format(
+        instrument=profile.instrument,
+        teacher_examples=profile.teacher_examples,
+        video_checklist=profile.video_checklist or DEFAULT_VIDEO_CHECKLIST,
+    )
