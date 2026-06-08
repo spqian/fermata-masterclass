@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -314,6 +315,13 @@ def _build_user_contents(
             "student omitted an ornament — that only means no trill in that window; listen across the whole gesture "
             "first. Do NOT assert a note, accidental, or ornament is wrong or 'omitted' off a single mis-windowed "
             "measurement.\n\n"
+            "**RESOLVE every `[chord: ...]` marker — your first-listen chord names are UNVERIFIED guesses.** For each "
+            "`[chord: NAME]` in your walkthrough above, read that chord's notes off the SCORE IMAGE at that spot and "
+            "call `identify_chord(notes=[...])` (it spells per the key automatically). Use the verified `name` it "
+            "returns in your final comment, NOT your first-listen guess, and add `tool:identify_chord(...)` to that "
+            "comment's `provenance`. If `confident` is false (OMR/your reading dropped notes), describe the harmony "
+            "loosely ('a dark, dissonant chord') instead of naming it. Your final JSON must contain NO `[chord: ...]` "
+            "markers — every chord is either a tool-verified name or a loose description.\n\n"
             "The student's history below tells you what to LISTEN for and whether PAST issues improved; it is NOT a "
             "source of new defects to assert here. If a prior-lesson weakness (e.g. 'your trills were uneven in an "
             "earlier passage') does not actually show up in THIS take, either say it improved or don't mention it — "
@@ -709,6 +717,21 @@ def _validate_teach_response(result: dict[str, Any]) -> None:
             raise ValueError(f"teacher JSON comment {index} missing references")
 
 
+_CHORD_MARKER_RE = re.compile(r"\[chord:\s*([^\]]+?)\s*\]", re.IGNORECASE)
+
+
+def _strip_chord_markers(text: str) -> str:
+    """Unwrap any leftover Pass-1 `[chord: NAME]` markers to plain `NAME`.
+
+    Pass 2 is told to resolve every marker via identify_chord and emit the
+    verified name; this is a defensive net so the raw marker syntax never
+    reaches the player if the model forgets to unwrap one.
+    """
+    if not text or "[chord:" not in text.lower():
+        return text
+    return _CHORD_MARKER_RE.sub(r"\1", text)
+
+
 def _normalize_comments(raw: list[Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for index, entry in enumerate(raw, start=1):
@@ -726,8 +749,8 @@ def _normalize_comments(raw: list[Any]) -> list[dict[str, Any]]:
             "comment_type": (str(entry.get("comment_type") or "").strip().lower() or ("diagnostic" if (entry.get("provenance") and any("tool:" in str(p) for p in (entry.get("provenance") or []))) else "interpretive")),
             "valence": (str(entry.get("valence") or "").strip().lower() or "refine"),
             "severity": entry.get("severity") or "warn",
-            "summary": str(entry.get("summary") or entry.get("title") or "").strip(),
-            "text": str(entry.get("text") or entry.get("message") or "").strip(),
+            "summary": _strip_chord_markers(str(entry.get("summary") or entry.get("title") or "").strip()),
+            "text": _strip_chord_markers(str(entry.get("text") or entry.get("message") or "").strip()),
             "confidence": entry.get("confidence") or "medium",
             "evidence_ref": entry.get("evidence_ref"),
             "provenance": entry.get("provenance") or [],
