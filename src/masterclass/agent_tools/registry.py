@@ -8,6 +8,7 @@ from masterclass.engine.instruments import InstrumentProfile, intonation_enabled
 from masterclass.storage.base import ObjectStorage
 
 from masterclass.agent_tools.get_frames import DESCRIPTION as GET_FRAMES_DESCRIPTION, GET_FRAMES_SCHEMA, get_frames
+from masterclass.agent_tools.identify_chord import DESCRIPTION as IDENTIFY_CHORD_DESCRIPTION, IDENTIFY_CHORD_SCHEMA, identify_chord
 from masterclass.agent_tools.inspect_bar import DESCRIPTION as INSPECT_BAR_DESCRIPTION, INSPECT_BAR_SCHEMA, inspect_bar
 from masterclass.agent_tools.inspect_chord import DESCRIPTION as INSPECT_CHORD_DESCRIPTION, INSPECT_CHORD_SCHEMA, inspect_chord
 from masterclass.agent_tools.inspect_intonation import DESCRIPTION as INSPECT_INTONATION_DESCRIPTION, INSPECT_INTONATION_SCHEMA, inspect_intonation
@@ -62,6 +63,7 @@ ALL_TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec("list_frames", LIST_FRAMES_DESCRIPTION, LIST_FRAMES_SCHEMA, list_frames),
     ToolSpec("get_frames", GET_FRAMES_DESCRIPTION, GET_FRAMES_SCHEMA, get_frames),
     ToolSpec("inspect_chord", INSPECT_CHORD_DESCRIPTION, INSPECT_CHORD_SCHEMA, inspect_chord),
+    ToolSpec("identify_chord", IDENTIFY_CHORD_DESCRIPTION, IDENTIFY_CHORD_SCHEMA, identify_chord),
     ToolSpec("inspect_intonation", INSPECT_INTONATION_DESCRIPTION, INSPECT_INTONATION_SCHEMA, inspect_intonation),
     ToolSpec("measure_vibrato", MEASURE_VIBRATO_DESCRIPTION, MEASURE_VIBRATO_SCHEMA, measure_vibrato),
     ToolSpec("inspect_note", INSPECT_NOTE_DESCRIPTION, INSPECT_NOTE_SCHEMA, inspect_note),
