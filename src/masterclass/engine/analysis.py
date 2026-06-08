@@ -438,7 +438,7 @@ The packet above is a low-resolution MAP — it deliberately does NOT include pe
 |---|---|
 | What does this moment sound like? | `listen(start_sec, end_sec)` |
 | What does this moment look like (motion)? | `watch(start_sec, end_sec, "your question")` |
-| What is the true pitch deviation at this note? | `inspect_intonation(time_sec, expected_midi_pitch)` |
+| What is the true pitch deviation across this note/chord? | `inspect_intonation(start_sec, end_sec, expected_pitches=[...])` |
 | What notes are in m.X (and their measured timing)? | `inspect_bar(measure)` |
 | One specific note's full record | `inspect_note(time_sec, midi_pitch)` |
 | Voicing balance in a chord | `inspect_chord(time_sec)` |
@@ -449,7 +449,7 @@ The packet above is a low-resolution MAP — it deliberately does NOT include pe
 
 **Critical anti-patterns** — these snapshot fields are present elsewhere in tool outputs but should NEVER ground a claim:
 
-- **`cents_off_score` per note is meaningless.** Basic-pitch outputs integer MIDI, so the field is always 0 (perfect) or ±100 (wrong note). It cannot detect a 30-cent sharp violin note. For REAL intonation, ALWAYS call `inspect_intonation(time, expected_pitch)` — it reads the constant-Q transform and gives true cents-off-pitch.
+- **`cents_off_score` per note is meaningless.** Basic-pitch outputs integer MIDI, so the field is always 0 (perfect) or ±100 (wrong note). It cannot detect a 30-cent sharp violin note. For REAL intonation, ALWAYS call `inspect_intonation(start_sec, end_sec, expected_pitches=[...])` over the note/chord's whole duration — it reads the constant-Q transform, returns every detected note with its true cents-off, and FLAGS extraneous sounds (string crossings / adjacent-string catches) so you don't mistake a stray note for the target being out of tune.
 - **`timing_offset_ms` per note is unreliable.** It's measured against a single global linear tempo model. Any rubato in the music makes the per-note value noise. For real tempo information, call `measure_tempo(start, end)` over the window of interest.
 - **Do not cite a pitch not in the "Score pitches per played measure" outline above.** That outline IS the score for the played range. Wrong-note candidates are listed separately and need verification.
 """
@@ -565,7 +565,7 @@ def build_evidence_packet(*, store: SessionStore, storage: ObjectStorage, manife
         lines += [
             f"## Wrong-note candidates ({len(wrong_note_candidates)})",
             "",
-            "The matcher accepted these performed notes as exactly ±1 semitone off the score. They are CANDIDATES for wrong-note comments — confirm with `inspect_intonation(time, expected_pitch)` before claiming a wrong note (the apparent semitone difference may also be a chromatic neighbor, a string crossing artifact, or basic-pitch noise).",
+            "The matcher accepted these performed notes as exactly ±1 semitone off the score. They are CANDIDATES for wrong-note comments — confirm with `inspect_intonation(start_sec, end_sec, expected_pitches=[...])` over the note's window before claiming a wrong note (the apparent semitone difference may also be a chromatic neighbor, a string-crossing/adjacent-string catch flagged as an unexpected note, or basic-pitch noise).",
             "",
         ]
         for r in wrong_note_candidates:
