@@ -285,14 +285,23 @@ def _build_user_contents(
         contents.append(
             "# Your first-listen musical assessment (your own ears, before any history or measurements)\n\n"
             + first_listen
-            + "\n\nThis is what you genuinely heard on first listen, with no student history or measurements. "
-            "In this pass you VERIFY and SHARPEN it — you do NOT start over.\n\n"
-            "**HARD RULE — this prevents made-up criticism:** every comment in your final output must trace to EITHER "
-            "(a) an observation in your first-listen assessment above, OR (b) a fact you just confirmed this pass with a "
+            + "\n\nThis is your gesture-by-gesture walkthrough of the passage, from your own ears and the score, with no "
+            "student history or measurements. In this pass you VERIFY and SHARPEN it and turn it into the final "
+            "comments — you do NOT start over and you do NOT collapse it into a sparse list.\n\n"
+            "**COVERAGE — make the lesson feel like a real masterclass:** keep one comment per gesture in your "
+            "walkthrough, in performance order. Most comments are `interpretive` — coaching or sincere praise about a "
+            "real musical gesture (shape, line, voicing, character, where the phrase is going). A smaller number are "
+            "`diagnostic` — a measurable defect you confirm this pass. Do NOT drop praise or interpretive guidance just "
+            "because there is no fault to measure; that density is the point.\n\n"
+            "**HARD RULE — this prevents made-up criticism:** every comment must trace to EITHER (a) a gesture/"
+            "observation in your first-listen walkthrough above, OR (b) a fact you just confirmed this pass with a "
             "measurement tool (inspect_intonation / measure_trill / measure_tempo / measure_dynamics / etc.). "
-            "If a claim is neither heard-on-first-listen nor tool-measured, DROP it. In particular you may NOT assert "
-            "that a note, accidental, or ornament is wrong or 'omitted' unless it appeared in your first listen or you "
-            "can measure it — no exceptions.\n\n"
+            "Interpretation and shaping advice about a gesture that is really there need only (a). But any DIAGNOSTIC "
+            "claim — a note out of tune, a trill present/uneven, an ornament omitted, the tempo rushed, a wrong note — "
+            "needs (b) a tool result OR something you can clearly SEE in the score image. If a diagnostic claim is "
+            "neither heard-on-first-listen nor tool/image-confirmed, convert it to interpretive shaping advice or DROP "
+            "it. You may NOT assert that a note, accidental, or ornament is wrong or 'omitted' unless it appeared in "
+            "your first listen or you can measure/see it — no exceptions.\n\n"
             "The student's history below tells you what to LISTEN for and whether PAST issues improved; it is NOT a "
             "source of new defects to assert here. If a prior-lesson weakness (e.g. 'your trills were uneven in an "
             "earlier passage') does not actually show up in THIS take, either say it improved or don't mention it — "
@@ -363,7 +372,12 @@ def _build_user_contents(
         "Then produce the final v2 `comments_enriched.json` as a single JSON code block. "
         "The JSON must include `summary`, `lesson`, `progress_notes`, `measure_timestamps`, and `comments`; "
         "each comment must include `references` with measure/beat/note_name/page/system_index/note_id when possible. "
-        "Aim for 5-12 tool calls and 8-15 final comments, with at least one technique/visual comment if anything is visible in the frames."
+        "Aim for 5-12 tool calls. For `comments`, give ONE comment per gesture in your first-listen walkthrough, in "
+        "performance order — typically 12-25 comments, a continuous masterclass tour, not a sparse fault list. Tag "
+        "each comment `comment_type`: `interpretive` (coaching or praise about a real gesture — most comments) or "
+        "`diagnostic` (a measurable defect you confirmed with a tool or can clearly see in the score image), and "
+        "`valence`: `praise` | `refine` | `critique`. Keep praise comments (use severity `info`); they make the lesson "
+        "feel real. Include at least one technique/visual comment if anything is visible in the frames."
     )
     return contents
 
@@ -697,6 +711,8 @@ def _normalize_comments(raw: list[Any]) -> list[dict[str, Any]]:
             "measure": entry.get("measure"),
             "beat": entry.get("beat"),
             "category": entry.get("category") or "interpretation",
+            "comment_type": (str(entry.get("comment_type") or "").strip().lower() or ("diagnostic" if (entry.get("provenance") and any("tool:" in str(p) for p in (entry.get("provenance") or []))) else "interpretive")),
+            "valence": (str(entry.get("valence") or "").strip().lower() or "refine"),
             "severity": entry.get("severity") or "warn",
             "summary": str(entry.get("summary") or entry.get("title") or "").strip(),
             "text": str(entry.get("text") or entry.get("message") or "").strip(),

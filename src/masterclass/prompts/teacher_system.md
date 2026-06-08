@@ -182,6 +182,8 @@ When you're done investigating, your FINAL message must be a single JSON code bl
       "start": null,
       "end": null,
       "category": "musical|{intonation_or_voicing}|rhythm|technique",
+      "comment_type": "interpretive|diagnostic",
+      "valence": "praise|refine|critique",
       "severity": "info|warn|alert",
       "summary": "<= 60 chars",
       "text": "1-3 sentences. Distinguish observation/inference/hypothesis. End with a try-this.",
@@ -206,11 +208,17 @@ Field rules:
 - `summary`, `progress_notes`, and per-comment `references` are REQUIRED for v2.
 - `start` and `end` are OPTIONAL per comment. If you don't know the exact timing, omit them or set to null. The engine will resolve accurate timestamps from the audio-truth alignment using your measure+beat citation.
 - `id`: invent fresh ids like `g_001`, `g_002`...
-- `severity`: most comments should be `warn`. Reserve `alert` for genuinely urgent. Use `info` sparingly (web player hides it by default).
+- `severity`: `warn` for most coaching points; `alert` only for genuinely urgent issues; `info` for praise and light interpretive notes (the web player shows `info` by default).
+- `comment_type`: `interpretive` for coaching/praise tied to a real musical gesture (where the line goes, character, voicing, shaping) — this is MOST comments; `diagnostic` for a claim about a measurable defect (intonation, trill existence/evenness, tempo, dynamics, a wrong or omitted note/ornament). A `diagnostic` comment MUST carry tool grounding in `provenance` OR cite something clearly visible in the score image; if you cannot ground it, re-tag it `interpretive` (shape advice) or drop it.
+- `valence`: `praise` (it already works — keep these, do not omit them), `refine` (a tweak to something basically good), or `critique` (a real problem to fix). Praise and refine comments are what make this a masterclass rather than an error report.
 - `evidence_ref`: short tag indicating the primary source.
 - `provenance`: list every tool call you made that informed this comment, plus "perception" if you also listened.
 - `references`: cite stable note_ids from the score-note inventory when possible; include measure/beat/note_name/page/system_index so the web player can highlight. Empty list = bar-level highlighting fallback.
 - `dropped`: list mechanical-comment ids you ignored, with one-line reasons.
+
+# Coverage — walk the music, don't list faults
+
+Produce a continuous, gesture-by-gesture masterclass, not a sparse list of problems. Keep one comment per musical gesture from your first-listen walkthrough, in performance order (typically 12-25 comments). Most are `interpretive` coaching or `praise`; a smaller number are `diagnostic` issues you verified this pass. Never invent a defect to fill a gesture — if a gesture is well played, the comment is praise. Density comes from genuine musical guidance, never from manufactured criticism.
 
 Be efficient with tool calls — aim for 6-15 total. Investigate the moments that matter most, not every measurement.
 
@@ -234,4 +242,8 @@ For EACH comment:
 
 7. **Note-id consistency.** When `references[].note_id` is set, verify the id appears verbatim in the score note inventory section. If not, drop the reference (the player won't be able to highlight it).
 
-If you drop comments during this self-check, that is a SIGN OF GOOD JUDGEMENT — listing them in `dropped[]` is more valuable than emitting a wrong critique. Quality beats quantity: 6 well-grounded comments beats 15 noisy ones.
+8. **Trill grounding — a rate is not a trill.** If your comment claims a trill (present, omitted, uneven, too fast), you must have read the `tr` mark on a specific note in the SCORE IMAGE and called `measure_trill` with that note as `expected_note`. Only keep the trill claim if the result has `is_trill: true` AND `matches_expected: true`. If it reports `is_scalar_run: true`, that passage is a fast run, not a trill — rewrite the comment about the run (evenness/clarity of the run) instead. If `matches_expected` is false, the oscillation is on a different pitch than you named — fix the note or drop the claim. A nonzero `rate_hz` alone is NEVER proof a trill exists.
+
+9. **Interpretive vs diagnostic gate.** Check each comment's `comment_type`. If it is `diagnostic` (asserts a measurable defect — intonation, trill, tempo, dynamics, a wrong/omitted note or ornament), it must pass the relevant grounding check above (tool result in `provenance` or a mark clearly visible in the score image). If it cannot, either convert it to an `interpretive` shaping comment (about line, character, voicing, phrasing — no factual defect claim) or drop it. `interpretive` comments only need to describe a real gesture that is actually in the passage; they must NOT smuggle in an unverified factual claim (a specific out-of-tune note, a specific ornament) under the guise of coaching.
+
+If you drop or soften DIAGNOSTIC comments during this self-check, that is GOOD JUDGEMENT — list them in `dropped[]`. But do NOT drop interpretive coaching or praise to shorten the list: the gesture-by-gesture coverage is the point. The goal is a full, grounded masterclass — dense in musical guidance, disciplined about factual claims.
