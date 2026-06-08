@@ -258,20 +258,32 @@ def _build_user_contents(
     else:
         contents.append({"mime_type": "audio/wav", "data": storage.read_bytes(audio_key), "label": "lesson-audio"})
 
-    score_image_keys = _score_image_keys(storage, store, manifest, score_map)
-    contents.append("\n# Score (system images, in order of appearance)\n")
-    if score_image_keys:
-        for index, key in enumerate(score_image_keys[: config.max_score_pages], start=1):
-            contents.append(f"score image {index}: {key.rsplit('/', 1)[-1]}")
-            part = _file_part(storage, provider, key, "image/png", config=config, uploaded=uploaded)
-            contents.append(part if part is not None else {"mime_type": "image/png", "data": storage.read_bytes(key), "label": f"score-{index}"})
-    elif score_pages:
-        if score_layout:
-            contents.append("\n--- score layout ---\n" + json.dumps(score_layout, indent=2))
-        for index, png in enumerate(score_pages[: config.max_score_pages], start=1):
-            contents.append({"mime_type": "image/png", "data": png, "label": f"score-page-{index}"})
+    contents.append("\n# Score (the printed passage you are reviewing)\n")
+    band_images: list[tuple[str, bytes]] = []
+    try:
+        from masterclass.engine.score_images import build_played_range_score_images
+        band_images = build_played_range_score_images(storage=storage, manifest=manifest, score_map=score_map)
+    except Exception:
+        band_images = []
+    if band_images:
+        for label, png in band_images[: config.max_score_pages]:
+            contents.append(label)
+            contents.append({"mime_type": "image/png", "data": png, "label": label})
     else:
-        contents.append("(no score images available)\n")
+        # Fallback: legacy per-system page images / raw page rasters.
+        score_image_keys = _score_image_keys(storage, store, manifest, score_map)
+        if score_image_keys:
+            for index, key in enumerate(score_image_keys[: config.max_score_pages], start=1):
+                contents.append(f"score image {index}: {key.rsplit('/', 1)[-1]}")
+                part = _file_part(storage, provider, key, "image/png", config=config, uploaded=uploaded)
+                contents.append(part if part is not None else {"mime_type": "image/png", "data": storage.read_bytes(key), "label": f"score-{index}"})
+        elif score_pages:
+            if score_layout:
+                contents.append("\n--- score layout ---\n" + json.dumps(score_layout, indent=2))
+            for index, png in enumerate(score_pages[: config.max_score_pages], start=1):
+                contents.append({"mime_type": "image/png", "data": png, "label": f"score-page-{index}"})
+        else:
+            contents.append("(no score images available)\n")
 
     contents.append("\n# Sample video frames (for technique/visual observations)\n")
     frame_keys = _frame_keys(storage, manifest, config.max_video_frames)

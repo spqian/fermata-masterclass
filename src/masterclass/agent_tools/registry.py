@@ -19,7 +19,6 @@ from masterclass.agent_tools.measure_dynamics import DESCRIPTION as MEASURE_DYNA
 from masterclass.agent_tools.measure_tempo import DESCRIPTION as MEASURE_TEMPO_DESCRIPTION, MEASURE_TEMPO_SCHEMA, measure_tempo
 from masterclass.agent_tools.measure_trill import DESCRIPTION as MEASURE_TRILL_DESCRIPTION, MEASURE_TRILL_SCHEMA, measure_trill
 from masterclass.agent_tools.measure_vibrato import DESCRIPTION as MEASURE_VIBRATO_DESCRIPTION, MEASURE_VIBRATO_SCHEMA, measure_vibrato
-from masterclass.agent_tools.read_score import DESCRIPTION as READ_SCORE_DESCRIPTION, READ_SCORE_SCHEMA, read_score
 from masterclass.agent_tools.watch import DESCRIPTION as WATCH_DESCRIPTION, WATCH_SCHEMA, watch
 
 
@@ -72,7 +71,6 @@ ALL_TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec("measure_dynamics", MEASURE_DYNAMICS_DESCRIPTION, MEASURE_DYNAMICS_SCHEMA, measure_dynamics),
     ToolSpec("listen", LISTEN_DESCRIPTION, LISTEN_SCHEMA, listen),
     ToolSpec("watch", WATCH_DESCRIPTION, WATCH_SCHEMA, watch),
-    ToolSpec("read_score", READ_SCORE_DESCRIPTION, READ_SCORE_SCHEMA, read_score),
     ToolSpec("inspect_voicing", INSPECT_VOICING_DESCRIPTION, INSPECT_VOICING_SCHEMA, inspect_voicing),
 )
 

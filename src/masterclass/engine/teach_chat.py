@@ -168,7 +168,7 @@ def build_chat_system_instruction(
         "The student is now asking a follow-up question.\n\n"
         "- Stay STRICTLY scoped to this lesson and this piece. Do not invent new analyses of unrelated topics.\n"
         "- You may consult the audio (listen tool), video frames (watch / get_frames tools), or any inspection tool if it helps you give a better answer. Use them sparingly — at most 5 tool calls per response.\n"
-        "- For ANY question about what is WRITTEN in the score (a pitch, an accidental, whether a note has a trill/mordent/turn), call read_score(measure) to read the printed page before answering — the note inventory is OMR output and is often wrong about accidentals and ornaments. If the student says a note/accidental/ornament you stated is wrong, re-read with read_score and correct yourself plainly; never defend it as an 'edition difference'.\n"
+        "- For questions about what is WRITTEN in the score (a pitch, an accidental, whether a note has a trill/mordent/turn), read it off the printed score image attached above — do not rely on the OMR note inventory, which is often wrong about accidentals and ornaments. Dense passages are genuinely hard to read; if the image does not let you tell with confidence, say so and don't guess. If the student says a note/accidental/ornament you stated is wrong, look again at the image and correct yourself plainly; never defend it as an 'edition difference', and never invent ornaments that aren't clearly printed.\n"
         "- When citing measures, use the same measure numbering convention as the lesson comments.\n"
         "- If the question is off-topic for music performance, politely redirect.\n"
         "- Be concise — chat responses should be 1-3 paragraphs unless a longer explanation is genuinely needed.\n"
@@ -286,6 +286,17 @@ def _build_chat_contents(
     inventory = build_score_note_inventory(score_map, first_measure=first_measure, last_measure=last_measure) if score_map else ""
 
     uploaded: list[Any] = []
+    # Attach the printed score for the played passage (played systems + a little
+    # context), so the teacher reads the actual notation rather than guessing or
+    # trusting the OMR inventory. A whole-page or single-measure crop reads badly;
+    # the played-range band with measure numbers is what the model can actually read.
+    band_images: list[tuple[str, bytes]] = []
+    if score_map:
+        try:
+            from masterclass.engine.score_images import build_played_range_score_images
+            band_images = build_played_range_score_images(storage=storage, manifest=manifest, score_map=score_map)
+        except Exception:
+            band_images = []
     # ---- Stable per-lesson preamble (this is what implicit caching will catch) ----
     contents: list[Any] = [
         "# Evidence digest\n\n" + (evidence_digest or "(no deterministic evidence digest available)") + "\n",
@@ -296,17 +307,28 @@ def _build_chat_contents(
         f"Measures: {first_measure or manifest.metadata.get('first_measure')}\u2013{last_measure or manifest.metadata.get('last_measure')}\n"
         f"Student notes: {(manifest.notes or '(none)').strip()}\n",
         "# Score note inventory\n\n" + (inventory or "(no score note inventory available)") + "\n",
-        "# Binary context (not inline — use tools to fetch on demand)\n\n"
-        "To save tokens, the audio recording, score page images, and video frames "
-        "are NOT included inline in this chat turn. They are still available via tools:\n"
+    ]
+    if band_images:
+        contents.append(
+            "# Printed score for this passage\n\n"
+            "The image(s) below are the actual printed score for the played measures (plus a little context; "
+            "measure numbers are printed at the start of staff lines). This is the reference for what is WRITTEN — "
+            "read it directly. The note inventory above is automated OMR and can be wrong about accidentals and ornaments.\n"
+        )
+        for label, png in band_images:
+            contents.append(label)
+            contents.append({"mime_type": "image/png", "data": png, "label": label})
+    contents.append(
+        "# Binary context (audio/video not inline — use tools to fetch on demand)\n\n"
+        "To save tokens, the audio recording and video frames are NOT included inline in this chat turn. "
+        "They are still available via tools:\n"
         "- `listen(start_sec, end_sec)` to hear any audio window\n"
         "- `watch(start_sec, end_sec, question)` for a short video clip\n"
         "- `get_frames(start_sec, end_sec, fps)` for stills\n"
         "- `inspect_intonation`, `inspect_bar`, `inspect_chord`, `measure_tempo`, `measure_dynamics`, etc. for measurement queries\n"
-        "- `read_score(measure)` to crop and READ the printed score for a measure — use this to verify exact pitches, accidentals, and ornaments before asserting them (the inventory is OMR and errs on these)\n"
         "Call them only when the student's question genuinely requires a fresh look at the audio/video; "
-        "for follow-ups about comments you already made, the evidence digest + inventory above are usually enough.\n",
-    ]
+        "for follow-ups about comments you already made, the evidence digest + inventory + score image above are usually enough.\n",
+    )
 
     # ---- Prior conversation history as alternating turns ----
     # We pass these as plain strings tagged with role markers so the
