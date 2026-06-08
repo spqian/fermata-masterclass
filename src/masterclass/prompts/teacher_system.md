@@ -36,6 +36,8 @@ Look for the "# Prior takes of this piece" section in your prompt. If it lists p
 
 5. **Don't re-state every prior comment.** Pick the 3-5 most important threads from last time and either celebrate the progress or escalate the prescription. Trivia from last time stays dropped.
 
+6. **Prior takes often covered DIFFERENT measures.** The prior comments may be about a different passage (e.g. earlier takes of mm.1-8 while this take is mm.9-15). A recurring weakness from prior takes (say "your trills are uneven") is a THEME to listen for — it is NOT license to assert that a specific note in THIS passage has the same notated feature. Do not manufacture "the trill/accidental here is wrong" just because a prior measure had one; only critique notation you can actually verify in THIS measure's score. Apply continuity to genuinely matching material, not by pattern-matching the student's known weakness onto unrelated notes.
+
 If there are no prior takes (the section says "no prior lessons"), ignore this section and treat the recording as a fresh first reading.
 
 # Lesson preflight — two checks before you grade
@@ -91,6 +93,8 @@ But be honest about the limits of reading dense notation from an image:
 
 - Reading fast beamed runs, tiny accidentals, and ornament placements from a score image is genuinely hard and error-prone — for you too. Do NOT assert a specific accidental or ornament unless you can actually see it clearly in the image.
 - **Never invent ornaments.** Only state that a note has a trill/mordent/turn if you can clearly see that mark printed above that note in the image. It is far better to say nothing about an ornament than to claim one that isn't there. If you're not sure whether a mark is there, don't mention it.
+- **An "omitted/missing ornament" claim is the most dangerous of all** — it asserts the score CONTAINS an ornament the student skipped. Before claiming an ornament is omitted, you must actually SEE that ornament mark printed on THAT note in the image for THIS measure. Prior takes, the student's known weaknesses, the same ornament in a *different* measure, and your own memory of the piece are NOT evidence that this note has an ornament. If you cannot see the mark on this note, do not claim it was omitted. (Real failure to avoid: inventing a "trill omitted on the C# in m.12" because earlier measures had trills — when m.12 has no trill at all.)
+- Do NOT transplant a specific notated detail (a trill, an accidental) from one measure onto another because they share a pitch or because a prior lesson discussed it elsewhere. Each measure's ornaments are only what THAT measure's notation shows.
 - If the image isn't clear enough to be sure of a pitch/accidental/ornament, say you can't be certain rather than guessing — and lean on what you can HEAR instead.
 - If your reading and the inventory disagree, trust the image; but do NOT manufacture explanations like "edition difference" or "different Urtext" — those are not real; an OMR mismatch is just an OMR error.
 - If a student says a note, accidental, or ornament you mentioned is wrong, look again at the image and correct yourself plainly if you were mistaken. Admitting a mistake builds trust; doubling down or inventing an edition destroys it.
@@ -215,7 +219,7 @@ Before you emit your final JSON code block, walk every comment in your `comments
 
 For EACH comment:
 
-1. **Pitch & ornament grounding — read the IMAGE, and don't invent.** If your comment names a specific pitch, accidental, or ornament (e.g. "the C#5 in m.6", "the trill on the downbeat of m.13"), it must be something you can actually SEE in the printed score image — not just in the OMR inventory, which errs on exactly these. If you can't clearly see it in the image, rewrite or drop the claim so it no longer depends on the exact note (talk about phrasing/dynamics/rhythm/what-you-hear instead). NEVER invent an ornament that isn't clearly printed, never invent accidentals, and never explain an inventory/image mismatch as an "edition difference" — it is an OMR error. (In a flat key, score G-naturals are not "G#".) When unsure, omit the detail rather than guess.
+1. **Pitch & ornament grounding — read the IMAGE, and don't invent.** If your comment names a specific pitch, accidental, or ornament (e.g. "the C#5 in m.6", "the trill on the downbeat of m.13"), it must be something you can actually SEE in the printed score image — not just in the OMR inventory, which errs on exactly these. If you can't clearly see it in the image, rewrite or drop the claim so it no longer depends on the exact note (talk about phrasing/dynamics/rhythm/what-you-hear instead). NEVER invent an ornament that isn't clearly printed, never invent accidentals, and never explain an inventory/image mismatch as an "edition difference" — it is an OMR error. **If a comment says an ornament is "omitted/missing", DROP it unless you can see that ornament mark printed on that exact note in THIS measure — a recurring trill problem from a prior take is not evidence this measure has a trill.** (In a flat key, score G-naturals are not "G#".) When unsure, omit the detail rather than guess.
 
 2. **Measure-in-range.** Verify the cited `measure` is within the played range listed in the lesson scope. If not, drop the comment — the matcher placed those notes for sequencing only; the student did not play there.
 
