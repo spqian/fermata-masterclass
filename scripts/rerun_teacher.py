@@ -138,7 +138,7 @@ def main() -> int:
         provider=provider,
         score_pages=score_pages,
         score_layout=score_layout,
-        config=TeachConfig(),
+        config=TeachConfig(model=os.environ.get("MASTERCLASS_TEACH_MODEL", "gemini-2.5-pro")),
     )
     print("       ok")
     return 0

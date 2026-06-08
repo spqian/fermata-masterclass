@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 
@@ -71,7 +72,7 @@ class LlmProvider(Protocol):
 @dataclass(frozen=True)
 class SharedKeyGeminiConfig:
     model: str = "gemini-2.5-pro"
-    request_timeout_sec: int = 90
+    request_timeout_sec: int = field(default_factory=lambda: int(os.environ.get("MASTERCLASS_LLM_TIMEOUT_SEC", "90")))
     max_tool_calls: int = 15
 
 
