@@ -248,6 +248,9 @@ def teach_lesson(
     manifest.metadata["teach_state"] = "ready"
     manifest.metadata["teach_summary"] = summary
     manifest.metadata["teach_comment_count"] = len(comments)
+    manifest.metadata["teach_ungrounded_chord_count"] = sum(
+        len(c.get("ungrounded_chord_names") or []) for c in comments
+    )
     manifest.metadata["teach_turn_count"] = turns
     manifest.metadata["teach_tool_call_count"] = len(tool_calls)
     manifest.metadata["teach_tool_calls_artifact"] = audit_key
@@ -729,6 +732,26 @@ def _validate_teach_response(result: dict[str, Any]) -> None:
 
 _CHORD_MARKER_RE = re.compile(r"\[chord:\s*([^\]]+?)\s*\]", re.IGNORECASE)
 
+# Detect a chord NAME (root + quality) in prose, e.g. "F major", "B diminished 7th",
+# "Eb major", "F-sharp dominant 7". Root must be uppercase A-G to avoid matching
+# ordinary English ("a minor adjustment", "the major themes").
+_CHORD_NAME_RE = re.compile(
+    r"\b([A-G](?:#|b|\u266f|\u266d|-sharp|-flat)?)\s+"
+    r"((?:half-)?(?:major|minor|diminished|augmented|dominant)(?:\s*(?:7th|9th|6th|7|9|6))?"
+    r"|dim7|maj7|min7|m7b5|dom7)\b"
+)
+
+
+def _detect_chord_names(text: str) -> list[str]:
+    if not text:
+        return []
+    seen: list[str] = []
+    for m in _CHORD_NAME_RE.finditer(text):
+        phrase = f"{m.group(1)} {m.group(2)}".strip()
+        if phrase not in seen:
+            seen.append(phrase)
+    return seen
+
 
 def _strip_chord_markers(text: str) -> str:
     """Unwrap any leftover Pass-1 `[chord: NAME]` markers to plain `NAME`.
@@ -743,30 +766,45 @@ def _strip_chord_markers(text: str) -> str:
 
 
 def _normalize_comments(raw: list[Any]) -> list[dict[str, Any]]:
+    import logging
+    log = logging.getLogger("masterclass.engine.teach_lesson")
     out: list[dict[str, Any]] = []
     for index, entry in enumerate(raw, start=1):
         if not isinstance(entry, dict):
             continue
         start = _as_float(entry.get("start", entry.get("start_sec")), 0.0) or 0.0
         end = _as_float(entry.get("end", entry.get("end_sec")), max(start + 2.0, start)) or max(start + 2.0, start)
-        out.append({
+        provenance = entry.get("provenance") or []
+        summary = _strip_chord_markers(str(entry.get("summary") or entry.get("title") or "").strip())
+        text = _strip_chord_markers(str(entry.get("text") or entry.get("message") or "").strip())
+        comment: dict[str, Any] = {
             "id": str(entry.get("id") or f"g_{index:03d}"),
             "start": round(max(0.0, start), 3),
             "end": round(max(start, end), 3),
             "measure": entry.get("measure"),
             "beat": entry.get("beat"),
             "category": entry.get("category") or "interpretation",
-            "comment_type": (str(entry.get("comment_type") or "").strip().lower() or ("diagnostic" if (entry.get("provenance") and any("tool:" in str(p) for p in (entry.get("provenance") or []))) else "interpretive")),
+            "comment_type": (str(entry.get("comment_type") or "").strip().lower() or ("diagnostic" if (provenance and any("tool:" in str(p) for p in provenance)) else "interpretive")),
             "valence": (str(entry.get("valence") or "").strip().lower() or "refine"),
             "severity": entry.get("severity") or "warn",
-            "summary": _strip_chord_markers(str(entry.get("summary") or entry.get("title") or "").strip()),
-            "text": _strip_chord_markers(str(entry.get("text") or entry.get("message") or "").strip()),
+            "summary": summary,
+            "text": text,
             "confidence": entry.get("confidence") or "medium",
             "evidence_ref": entry.get("evidence_ref"),
-            "provenance": entry.get("provenance") or [],
+            "provenance": provenance,
             "references": _normalize_references(entry.get("references") or entry.get("note_refs") or []),
             "note_refs": entry.get("note_refs") or [],
-        })
+        }
+        # Flag (non-destructively) any chord NAME not backed by an identify_chord
+        # call in this comment's provenance, for review/observability.
+        chord_names = _detect_chord_names(f"{summary} {text}")
+        if chord_names and not any("identify_chord" in str(p) for p in provenance):
+            comment["ungrounded_chord_names"] = chord_names
+            log.warning(
+                "teach: comment %s names chord(s) %s without identify_chord grounding (measure=%s)",
+                comment["id"], chord_names, comment.get("measure"),
+            )
+        out.append(comment)
     out.sort(key=lambda c: c["start"])
     return out
 
