@@ -5,8 +5,10 @@ Design doc for letting a **teacher** (key owner) sponsor the Gemini usage of the
 key. Generalizes to "bring guest users / share my key" and, later, to a public
 **progress forum** built on opt-in lesson sharing.
 
-Status: **design / not yet implemented.** This doc is the comprehensive plan; an
-MVP slice is called out in [Rollout](#rollout--phasing).
+Status: **Phase 0 + Phase 1 implemented** (`core/sponsorships.py`, key-resolution
+fallback + teacher/student API in `apps/api/main.py`, UI in `settings.html` +
+`redeem.html`). Behind the `MASTERCLASS_SPONSORSHIP_ENABLED` kill switch
+(default on). Phases 2–3 (orgs, progress forum) remain future work.
 
 ---
 
@@ -461,14 +463,16 @@ Keep the suite green (currently 122 tests).
 
 ## 17. Implementation checklist (Phase 0 + 1)
 
-- [ ] `core/sponsorships.py`: models, store (invite/sponsorship/roster/usage),
+- [x] `core/sponsorships.py`: models, store (invite/sponsorship/roster/usage),
       invite sign/verify (salt `fermata-invite`), state machine, cap enforcement.
-- [ ] Env flag `MASTERCLASS_SPONSORSHIP_ENABLED` (default off in prod until ready).
-- [ ] Extend `_gemini_api_key_for_user` + `_require_user_has_gemini_key`.
-- [ ] Pipe sponsored-run usage from `agent/usage.py` into the ledger.
-- [ ] Ensure worker (`apps/worker/main.py`) resolves keys via the same core path.
-- [ ] Teacher + student API endpoints with strict authz.
-- [ ] UI: teacher "Teaching" tab, student redeem landing + Settings panel.
-- [ ] Tests (unit + endpoint + ledger + BYO regression).
+- [x] Env flag `MASTERCLASS_SPONSORSHIP_ENABLED` (default on; kill switch).
+- [x] Extend `_gemini_api_key_for_user` + `_require_user_has_gemini_key`
+      (+ `_charge_sponsored_lesson` at the lesson-run endpoints).
+- [ ] Pipe sponsored-run usage from `agent/usage.py` into the ledger
+      (token/$ accounting; `record_tokens` exists but isn't wired to runs yet).
+- [x] Key resolution lives in one path both API and any worker use.
+- [x] Teacher + student API endpoints with strict authz.
+- [x] UI: teacher "Teaching" panel, student redeem landing + Settings panel.
+- [x] Tests (unit + endpoint + ledger + BYO regression).
 - [ ] Docs: link this from `doc/README.md`; add a roadmap entry; cross-link
       `doc/byo-key.md` ("server fallback" now includes sponsor fallback).
