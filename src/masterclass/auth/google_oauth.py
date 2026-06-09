@@ -60,6 +60,33 @@ def sign_session_user_id(user_id: str) -> str:
     return _serializer("fermata-session").dumps({"user_id": user_id})
 
 
+INVITE_SALT = "fermata-invite"
+
+
+def sign_invite_token(invite_id: str) -> str:
+    """Sign an invite_id into an unforgeable, URL-safe token for invite links.
+
+    Uses the same server secret as the session cookie but a distinct salt, so an
+    invite token can never be confused with a session token. The token only
+    carries the invite_id; authoritative state (seats, expiry, revoked) lives in
+    the server-side invite record validated at redeem time.
+    """
+    return _serializer(INVITE_SALT).dumps({"invite_id": invite_id})
+
+
+def load_invite_token(token: str) -> str | None:
+    """Return the invite_id from a signed invite token, or None if forged."""
+    if not token:
+        return None
+    try:
+        payload = _serializer(INVITE_SALT).loads(token)
+    except BadSignature:
+        return None
+    invite_id = (payload or {}).get("invite_id")
+    value = str(invite_id).strip() if invite_id else ""
+    return value or None
+
+
 def get_session_user_id(request) -> str | None:
     raw = request.cookies.get(COOKIE_NAME)
     if not raw:
