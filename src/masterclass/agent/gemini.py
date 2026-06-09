@@ -78,13 +78,16 @@ class SharedKeyGeminiProvider:
                     result = {"error": f"{type(exc).__name__}: {exc}"}
                     status = "error"
                 result = _cap_result(result)
-                tool_calls_log.append({
+                entry = {
                     "turn": turn,
                     "tool": call.name,
                     "args": args,
                     "status": status,
                     "duration_sec": round(time.time() - started, 3),
-                })
+                }
+                if status == "error" and isinstance(result, dict):
+                    entry["error"] = str(result.get("error") or "")[:500]
+                tool_calls_log.append(entry)
                 response_parts.append(types.Part.from_function_response(name=call.name, response={"result": result}))
             response = self._send(client, model, history, types.UserContent(parts=response_parts), config)
             usage_log.append(_usage_record(response, f"turn{turn}"))

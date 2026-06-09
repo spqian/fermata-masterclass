@@ -42,20 +42,10 @@ def listen(storage: ObjectStorage, session: SessionRef, args: dict[str, Any]) ->
     model_name = args.get("model") or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
     prompt = "You are a music masterclass instructor listening carefully to a short audio clip. Answer with specific, perceptually grounded observations. Distinguish what you hear from what you infer. Be concise (2-4 sentences). Do not invent measurements.\n\nQuestion: " + question
     parts = [types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"), prompt]
-    last_error: Exception | None = None
-    # Retry up to 2 times on the SDK's "client has been closed" quirk.
-    for attempt in range(2):
-        try:
-            client = genai.Client(api_key=api_key)
-            response = client.models.generate_content(model=model_name, contents=parts)
-            break
-        except Exception as exc:
-            last_error = exc
-            msg = str(exc).lower()
-            if "client has been closed" in msg or "client is closed" in msg:
-                continue
-            return {"error": f"gemini call failed: {type(exc).__name__}: {exc}"}
-    else:
-        return {"error": f"gemini call failed after retries: {type(last_error).__name__}: {last_error}"}
+    from ._common import gemini_generate_with_retry
+    try:
+        response = gemini_generate_with_retry(api_key, model_name, parts)
+    except Exception as exc:
+        return {"error": f"gemini call failed: {type(exc).__name__}: {exc}"}
     return {"window_sec": [start, end], "duration_sec": round(end - start, 2), "model": model_name, "question": question, "answer": (response.text or "").strip(), "clip_path": clip_rel}
 

@@ -2019,6 +2019,23 @@ def create_app():
             ),
         })
         parts.append({"kind": "text", "label": "Prior takes of this piece", "text": prior_context or "(no prior lessons)"})
+
+        # Pass 1 (musical first listen) — the "fresh ears" read that gets
+        # injected into the Pass 2 context. Read the persisted artifact so the
+        # viewer shows exactly what grounded the second pass.
+        first_listen_text = ""
+        fl_key = manifest.artifacts.get("lesson/musical_first_listen.md")
+        if fl_key and storage.exists(fl_key):
+            try:
+                first_listen_text = storage.read_bytes(fl_key).decode("utf-8")
+            except Exception:
+                first_listen_text = ""
+        pass1_model = os.environ.get("MASTERCLASS_MUSICAL_PASS_MODEL", "gemini-3.1-pro-preview")
+        parts.append({
+            "kind": "text",
+            "label": f"Pass 1 — musical first listen ({pass1_model})",
+            "text": first_listen_text or "(two-pass disabled or first listen not persisted for this lesson)",
+        })
         if audio_key:
             parts.append({
                 "kind": "binary-omitted",
@@ -2048,15 +2065,8 @@ def create_app():
         else:
             parts.append({"kind": "binary-omitted", "label": "Video frames (0)", "text": "(no frames available)"})
         parts.append({"kind": "text", "label": "Score note inventory", "text": inventory or "(no score note inventory available)"})
-        parts.append({
-            "kind": "text",
-            "label": "Task prompt",
-            "text": (
-                "Listen to the recording. Examine the score. Examine the video frames above. "
-                "Use investigation tools to fact-check measurable claims. "
-                "Produce the final v2 comments_enriched.json as a single JSON code block."
-            ),
-        })
+        from masterclass.engine.teach_lesson import _TASK_PROMPT_TEXT
+        parts.append({"kind": "text", "label": "Task prompt", "text": _TASK_PROMPT_TEXT})
 
         total_chars = sum(len(p["text"]) for p in parts)
         return {

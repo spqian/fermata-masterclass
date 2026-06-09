@@ -60,10 +60,95 @@ def load_audio(storage: ObjectStorage, session: SessionRef, sr: int = 22050):
     return librosa.load(io.BytesIO(storage.read_bytes(key)), sr=sr, mono=True)
 
 
+def ffprobe_path() -> str:
+    exe = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+    bundled = _project_root() / "tools" / "ffmpeg" / "bin" / exe
+    return str(bundled) if bundled.exists() else (shutil.which("ffprobe") or "ffprobe")
+
+
+def source_video_duration_sec(storage: ObjectStorage, session: SessionRef) -> float | None:
+    """Best-effort duration (seconds) of the lesson source video via ffprobe.
+
+    Returns None if the video or ffprobe is unavailable. Used to validate that a
+    requested watch window actually falls inside the recording.
+    """
+    in_key = _resolve_input_key(storage, session, "input/source_video")
+    if in_key is None:
+        return None
+    local = None
+    resolver = getattr(storage, "resolve_local_path", None)
+    if callable(resolver):
+        try:
+            p = Path(resolver(in_key))
+            if p.exists():
+                local = p
+        except Exception:
+            local = None
+    tmp_ctx = None
+    if local is None:
+        tmp_ctx = TemporaryDirectory(prefix="mc-probe-")
+        local = Path(tmp_ctx.name) / Path(in_key).name
+        try:
+            storage.read_to_file(in_key, local)
+        except Exception:
+            tmp_ctx.cleanup()
+            return None
+    try:
+        res = subprocess.run(
+            [ffprobe_path(), "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nw=1:nk=1", str(local)],
+            capture_output=True, text=True,
+        )
+        out = (res.stdout or "").strip()
+        return float(out) if out else None
+    except Exception:
+        return None
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
+
+
 def midi_pitch_to_name(pitch: int) -> str:
     import librosa
 
     return str(librosa.midi_to_note(int(pitch)))
+
+
+def gemini_generate_with_retry(api_key: str, model_name: str, parts: list[Any], *, max_attempts: int = 4) -> Any:
+    """Call Gemini generate_content with backoff on transient errors.
+
+    The perceptual tools (watch/listen) make their own raw Gemini calls outside
+    the main provider's retry loop, so a transient 503/504/429 (common under peak
+    demand) used to fail them immediately. This mirrors the provider's resilience:
+    retry ServerError / rate-limit / "client has been closed" with exponential
+    backoff. Raises the last error if all attempts fail.
+    """
+    import time as _time
+
+    from google import genai
+
+    last_error: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            client = genai.Client(api_key=api_key)
+            return client.models.generate_content(model=model_name, contents=parts)
+        except Exception as exc:  # noqa: BLE001 - SDK raises varied error types
+            last_error = exc
+            msg = str(exc).lower()
+            transient = (
+                "client has been closed" in msg
+                or "client is closed" in msg
+                or "503" in msg or "unavailable" in msg
+                or "504" in msg or "deadline" in msg
+                or "500" in msg or "internal" in msg
+                or "429" in msg or "resource_exhausted" in msg or "overloaded" in msg
+            )
+            if not transient or attempt == max_attempts:
+                raise
+            _time.sleep(min(30.0, 2.0 * (2 ** (attempt - 1))))  # 2, 4, 8, ...
+    if last_error:
+        raise last_error
+    raise RuntimeError("gemini_generate_with_retry exhausted with no result")
 
 
 def _resolve_input_key(storage: ObjectStorage, session: SessionRef, input_rel: str) -> str | None:

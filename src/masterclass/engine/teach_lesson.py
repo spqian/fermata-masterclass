@@ -76,6 +76,24 @@ class TeachConfig:
     use_files_api: bool = True
 
 
+_TASK_PROMPT_TEXT = (
+    "# Your task\n\n"
+    "Listen to the recording. Examine the score. **Examine the video frames** above — they are not decoration; "
+    "comment on what you see (hand position, fingering, posture, pedaling, bow technique, etc.) when something is genuinely visible. "
+    "Use `get_frames` to extract additional frames at any moment of interest (e.g. around tricky passages or suspicious sounds). "
+    "Use investigation tools to fact-check measurable claims. "
+    "Then produce the final v2 `comments_enriched.json` as a single JSON code block. "
+    "The JSON must include `summary`, `lesson`, `progress_notes`, `measure_timestamps`, and `comments`; "
+    "each comment must include `references` with measure/beat/note_name/page/system_index/note_id when possible. "
+    "Aim for 5-12 tool calls. For `comments`, give ONE comment per gesture in your first-listen walkthrough, in "
+    "performance order — typically 12-25 comments, a continuous masterclass tour, not a sparse fault list. Tag "
+    "each comment `comment_type`: `interpretive` (coaching or praise about a real gesture — most comments) or "
+    "`diagnostic` (a measurable defect you confirmed with a tool or can clearly see in the score image), and "
+    "`valence`: `praise` | `refine` | `critique`. Keep praise comments (use severity `info`); they make the lesson "
+    "feel real. Include at least one technique/visual comment if anything is visible in the frames."
+)
+
+
 def teach_lesson(
     *,
     storage: ObjectStorage,
@@ -396,22 +414,7 @@ def _build_user_contents(
         contents.append("(no frames available)\n")
 
     contents.append("\n# Score note inventory (for note_id citations in your final output)\n\n" + (inventory or "(no score note inventory available)") + "\n")
-    contents.append(
-        "# Your task\n\n"
-        "Listen to the recording. Examine the score. **Examine the video frames** above — they are not decoration; "
-        "comment on what you see (hand position, fingering, posture, pedaling, bow technique, etc.) when something is genuinely visible. "
-        "Use `get_frames` to extract additional frames at any moment of interest (e.g. around tricky passages or suspicious sounds). "
-        "Use investigation tools to fact-check measurable claims. "
-        "Then produce the final v2 `comments_enriched.json` as a single JSON code block. "
-        "The JSON must include `summary`, `lesson`, `progress_notes`, `measure_timestamps`, and `comments`; "
-        "each comment must include `references` with measure/beat/note_name/page/system_index/note_id when possible. "
-        "Aim for 5-12 tool calls. For `comments`, give ONE comment per gesture in your first-listen walkthrough, in "
-        "performance order — typically 12-25 comments, a continuous masterclass tour, not a sparse fault list. Tag "
-        "each comment `comment_type`: `interpretive` (coaching or praise about a real gesture — most comments) or "
-        "`diagnostic` (a measurable defect you confirmed with a tool or can clearly see in the score image), and "
-        "`valence`: `praise` | `refine` | `critique`. Keep praise comments (use severity `info`); they make the lesson "
-        "feel real. Include at least one technique/visual comment if anything is visible in the frames."
-    )
+    contents.append(_TASK_PROMPT_TEXT)
     return contents
 
 

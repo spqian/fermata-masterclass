@@ -39,6 +39,19 @@ def watch(storage: ObjectStorage, session: SessionRef, args: dict[str, Any]) -> 
     question = str(args.get("question", "")).strip()
     if not question:
         return {"error": "question is required"}
+    # Validate the window against the actual recording length. The teacher
+    # sometimes guesses a timestamp past the end of the video; ffmpeg then emits
+    # a degenerate (header-only) clip and Gemini returns an opaque 500. Fail with
+    # an actionable message instead.
+    from ._common import source_video_duration_sec
+    duration = source_video_duration_sec(storage, session)
+    if duration is not None:
+        if start >= duration:
+            return {"error": f"start_sec {start:.1f}s is past the end of the recording ({duration:.1f}s long). Re-check your timestamps."}
+        if end > duration:
+            end = duration
+            if end - start < 0.4:
+                return {"error": f"window collapses to <0.4s once clamped to the recording end ({duration:.1f}s). Pick an earlier window."}
     max_height = int(args.get("max_height") or 480)
     clip_name = f"clip_{int(start*1000):07d}_{int(end*1000):07d}_h{max_height}.mp4"
     clip_rel = f"artifacts/watch_clips/{clip_name}"
@@ -61,6 +74,16 @@ def watch(storage: ObjectStorage, session: SessionRef, args: dict[str, Any]) -> 
         storage.write_bytes(clip_key, video_bytes or b"", content_type="video/mp4")
     if not video_bytes:
         return {"error": "ffmpeg produced empty clip"}
+    # A header-only / near-empty mp4 (a few hundred bytes) has no real frames —
+    # Gemini 500s on it. This happens when the window is at/past the recording
+    # end. Treat it as an actionable error rather than forwarding it.
+    if len(video_bytes) < 2048:
+        try:
+            storage.delete_key(clip_key)  # don't cache the degenerate clip
+        except Exception:
+            pass
+        tail = f" (recording is {duration:.1f}s long)" if duration is not None else ""
+        return {"error": f"the {start:.1f}-{end:.1f}s window produced no real video frames{tail}. Re-check your timestamps and pick a window inside the recording."}
     try:
         from google import genai
         from google.genai import types
@@ -76,33 +99,21 @@ def watch(storage: ObjectStorage, session: SessionRef, args: dict[str, Any]) -> 
         f"Question: {question}"
     )
     inline_limit = int(os.environ.get("WATCH_INLINE_BYTES", str(15 * 1024 * 1024)))
-    parts: list[Any]
-    uploaded_file = None
+    from ._common import gemini_generate_with_retry
     try:
-        client = genai.Client(api_key=api_key)
-    except Exception as exc:
-        return {"error": f"genai client init failed: {type(exc).__name__}: {exc}"}
-    last_error: Exception | None = None
-    for attempt in range(2):
-        try:
+        if len(video_bytes) <= inline_limit:
+            parts = [types.Part.from_bytes(data=video_bytes, mime_type="video/mp4"), prompt]
+            transport = "inline"
+        else:
+            # Files API path for larger clips.
+            import io as _io
             client = genai.Client(api_key=api_key)
-            if len(video_bytes) <= inline_limit:
-                parts = [types.Part.from_bytes(data=video_bytes, mime_type="video/mp4"), prompt]
-            else:
-                # Files API path for larger clips.
-                import io as _io
-                uploaded_file = client.files.upload(file=_io.BytesIO(video_bytes), config={"mime_type": "video/mp4"})
-                parts = [uploaded_file, prompt]
-            response = client.models.generate_content(model=model_name, contents=parts)
-            break
-        except Exception as exc:
-            last_error = exc
-            msg = str(exc).lower()
-            if "client has been closed" in msg or "client is closed" in msg:
-                continue
-            return {"error": f"gemini call failed: {type(exc).__name__}: {exc}"}
-    else:
-        return {"error": f"gemini call failed after retries: {type(last_error).__name__}: {last_error}"}
+            uploaded_file = client.files.upload(file=_io.BytesIO(video_bytes), config={"mime_type": "video/mp4"})
+            parts = [uploaded_file, prompt]
+            transport = "files_api"
+        response = gemini_generate_with_retry(api_key, model_name, parts)
+    except Exception as exc:
+        return {"error": f"gemini call failed: {type(exc).__name__}: {exc}"}
     return {
         "window_sec": [start, end],
         "duration_sec": round(end - start, 2),
@@ -111,5 +122,5 @@ def watch(storage: ObjectStorage, session: SessionRef, args: dict[str, Any]) -> 
         "answer": (response.text or "").strip(),
         "clip_path": clip_rel,
         "clip_bytes": len(video_bytes),
-        "transport": "inline" if uploaded_file is None else "files_api",
+        "transport": transport,
     }
