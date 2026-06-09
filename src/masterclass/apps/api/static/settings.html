@@ -25,6 +25,15 @@
     .steps a { color:var(--gold); } .radio { display:block; padding:12px 14px; border:1px solid rgba(255,255,255,.08); border-radius:5px; margin:10px 0; cursor:pointer; }
     .radio input { margin-right:8px; } .radio small { display:block; color:var(--ink-mute); margin-left:25px; margin-top:4px; line-height:1.45; }
     .account { color:var(--ink-soft); } code { font-family:"JetBrains Mono",monospace; color:var(--gold); }
+    input[type=text], input[type=number] { width:100%; background:rgba(255,255,255,.025); border:1px solid rgba(255,255,255,.1); border-radius:4px; color:var(--ink); padding:10px 12px; font:14px "Inter",sans-serif; }
+    .subh { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); margin:22px 0 10px; border-top:1px solid var(--rule); padding-top:16px; }
+    .invite-form { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; } .invite-form .field { flex:1; min-width:160px; } .invite-form .field.small { flex:0 0 110px; min-width:90px; } .invite-form label { margin-bottom:6px; }
+    .sp-table { width:100%; border-collapse:collapse; font-size:13px; } .sp-table th { text-align:left; color:var(--ink-mute); font-weight:600; font-size:11px; letter-spacing:.06em; text-transform:uppercase; padding:8px 10px; border-bottom:1px solid var(--rule); }
+    .sp-table td { padding:10px; border-bottom:1px solid rgba(255,255,255,.05); color:var(--ink-soft); vertical-align:middle; }
+    .sp-link { display:flex; gap:8px; align-items:center; margin:8px 0; } .sp-link input { font-family:"JetBrains Mono",monospace; font-size:12px; }
+    .chip { font-size:11px; padding:2px 8px; border-radius:10px; border:1px solid var(--rule); color:var(--ink-mute); } .chip.off { color:var(--danger); border-color:rgba(217,122,108,.4); }
+    .muted { color:var(--ink-mute); font-size:13px; }
+    button.mini { padding:6px 12px; font-size:12px; } button.danger { background:transparent; color:var(--danger); border:1px solid rgba(217,122,108,.4); } button.danger:hover { background:rgba(217,122,108,.1); }
   </style>
 </head>
 <body>
@@ -69,6 +78,36 @@
         <span><strong>Enable Pro mode</strong><br><small style="color:var(--ink-mute); margin-left:0;">Adds a &ldquo;🔬 Technical Viewer&rdquo; entry to the lesson player menu.</small></span>
       </label>
       <div class="row"><span id="pro-mode-status" class="status"></span></div>
+    </section>
+
+    <section class="panel" id="sponsored-panel" style="display:none">
+      <h2>Your sponsorship</h2>
+      <div id="sponsored-body" class="account">Loading…</div>
+    </section>
+
+    <section class="panel" id="teaching-panel" style="display:none">
+      <h2>Teaching — sponsor your students</h2>
+      <p style="color:var(--ink-soft); line-height:1.55; margin:0 0 14px;">
+        Invite your students to use Fermata on <strong>your</strong> Gemini key — no key setup for them.
+        Your key never leaves the server. You can see how many lessons each student runs and revoke anyone
+        instantly, but <strong>not</strong> their recordings.
+      </p>
+      <div id="teaching-needs-key" class="status warn" style="display:none">⚠ Add your own Gemini API key above before inviting students.</div>
+      <div id="teaching-inner" style="display:none">
+        <div class="invite-form">
+          <div class="field"><label for="inv-label">Label</label><input id="inv-label" type="text" placeholder="Fall studio 2026"></div>
+          <div class="field small"><label for="inv-seats">Seats</label><input id="inv-seats" type="number" min="1" max="500" value="30"></div>
+          <div class="field small"><label for="inv-days">Expires (days)</label><input id="inv-days" type="number" min="1" max="365" value="90"></div>
+          <div class="field small"><label for="inv-cap">Lessons/day</label><input id="inv-cap" type="number" min="1" max="50" value="3"></div>
+        </div>
+        <div class="row"><button id="create-invite">Create invite link</button><span id="invite-status" class="status"></span></div>
+
+        <h3 class="subh">Invite links</h3>
+        <div id="invites-list" class="muted">None yet.</div>
+
+        <h3 class="subh">Students</h3>
+        <div id="students-list" class="muted">No students yet.</div>
+      </div>
     </section>
 
     <section class="panel"><button id="sign-out" class="ghost">Sign out</button></section>
@@ -137,7 +176,106 @@
       });
     }
 
-    load();
+    // ---- Sponsorship (teaching + sponsored-by) ----
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c])); }
+    function copyLink(btn, url) {
+      navigator.clipboard.writeText(url).then(() => { const o = btn.textContent; btn.textContent = "Copied!"; setTimeout(() => btn.textContent = o, 1200); });
+    }
+    async function spApi(url, options) {
+      // Returns null when sponsorship is disabled (404) so the UI can hide cleanly.
+      const r = await fetch(url, { ...(options || {}), headers: { "Content-Type":"application/json", ...((options||{}).headers || {}) } });
+      if (r.status === 404) return null;
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || `Request failed (${r.status})`);
+      return data;
+    }
+    async function loadSponsoredPanel() {
+      const me = await spApi("/api/sponsorships/me");
+      const panel = document.getElementById("sponsored-panel");
+      if (!me || !me.sponsored) { panel.style.display = "none"; return; }
+      panel.style.display = "";
+      document.getElementById("sponsored-body").innerHTML =
+        `<strong>Sponsored by ${esc(me.teacher_name)}</strong> — your AI lessons run on your teacher's key.<br>`
+        + `<span class="muted">${me.lessons_remaining_today} of ${me.daily_lesson_cap} lessons left today. Your teacher can see how many lessons you run, but not your recordings.</span>`
+        + `<div class="row"><button id="leave-sponsorship" class="ghost mini">Leave sponsorship</button><span id="leave-status" class="status"></span></div>`;
+      document.getElementById("leave-sponsorship").onclick = async () => {
+        if (!confirm("Leave this sponsorship? You'll need your own Gemini key to run lessons.")) return;
+        await spApi("/api/sponsorships/me/leave", { method:"POST" });
+        await loadSponsoredPanel();
+      };
+    }
+    function renderInvites(invites) {
+      const el = document.getElementById("invites-list");
+      if (!invites.length) { el.innerHTML = `<span class="muted">None yet.</span>`; return; }
+      el.innerHTML = invites.map(i => {
+        const off = i.revoked || i.expired;
+        const status = i.revoked ? `<span class="chip off">revoked</span>` : i.expired ? `<span class="chip off">expired</span>` : `<span class="chip">active</span>`;
+        const link = off ? "" : `<div class="sp-link"><input type="text" readonly value="${esc(i.url)}"><button class="ghost mini" data-copy="${esc(i.url)}">Copy</button></div>`;
+        const revoke = off ? "" : `<button class="danger mini" data-revoke="${esc(i.invite_id)}">Revoke link</button>`;
+        return `<div style="border-top:1px solid rgba(255,255,255,.05); padding:12px 0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+            <strong>${esc(i.label || "Invite")}</strong> ${status}
+          </div>
+          <div class="muted" style="margin:4px 0;">${i.redemptions}/${i.max_redemptions} seats used · ${i.per_student_daily_lesson_cap} lessons/day each</div>
+          ${link}${revoke}
+        </div>`;
+      }).join("");
+      el.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyLink(b, b.dataset.copy));
+      el.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+        if (!confirm("Turn off this invite link? Existing students keep access; no new redemptions.")) return;
+        await spApi(`/api/sponsorships/invites/${b.dataset.revoke}/revoke`, { method:"POST" });
+        await loadTeachingPanel();
+      });
+    }
+    function renderStudents(students) {
+      const el = document.getElementById("students-list");
+      if (!students.length) { el.innerHTML = `<span class="muted">No students yet. Share an invite link above.</span>`; return; }
+      el.innerHTML = `<table class="sp-table"><thead><tr><th>Student</th><th>Today</th><th>This month</th><th>Est. cost</th><th></th></tr></thead><tbody>`
+        + students.map(s => `<tr>
+            <td><strong>${esc(s.name)}</strong></td>
+            <td>${s.lessons_today}/${s.daily_lesson_cap}</td>
+            <td>${s.lessons_this_month}</td>
+            <td>$${(s.cost_this_month_usd || 0).toFixed(2)}</td>
+            <td style="text-align:right"><button class="danger mini" data-revoke-student="${esc(s.student_id)}">Revoke</button></td>
+          </tr>`).join("")
+        + `</tbody></table>`;
+      el.querySelectorAll("[data-revoke-student]").forEach(b => b.onclick = async () => {
+        if (!confirm("Revoke this student's sponsorship immediately?")) return;
+        await spApi(`/api/sponsorships/students/${b.dataset.revokeStudent}`, { method:"DELETE" });
+        await loadTeachingPanel();
+      });
+    }
+    async function loadTeachingPanel() {
+      const invites = await spApi("/api/sponsorships/invites");
+      const panel = document.getElementById("teaching-panel");
+      if (!invites) { panel.style.display = "none"; return; }  // sponsorship disabled
+      panel.style.display = "";
+      const hasKey = !!(profile && profile.has_gemini_key);
+      document.getElementById("teaching-needs-key").style.display = hasKey ? "none" : "";
+      document.getElementById("teaching-inner").style.display = hasKey ? "" : "none";
+      if (!hasKey) return;
+      renderInvites(invites.invites || []);
+      const students = await spApi("/api/sponsorships/students");
+      renderStudents((students && students.students) || []);
+    }
+    const createInviteBtn = document.getElementById("create-invite");
+    if (createInviteBtn) createInviteBtn.onclick = async () => {
+      const status = document.getElementById("invite-status");
+      status.textContent = "Creating…"; status.className = "status";
+      try {
+        await spApi("/api/sponsorships/invites", { method:"POST", body: JSON.stringify({
+          label: document.getElementById("inv-label").value.trim(),
+          max_redemptions: parseInt(document.getElementById("inv-seats").value, 10) || 30,
+          expires_in_days: parseInt(document.getElementById("inv-days").value, 10) || 90,
+          daily_lesson_cap: parseInt(document.getElementById("inv-cap").value, 10) || 3,
+        }) });
+        status.textContent = "✓ Link created."; status.className = "status good";
+        document.getElementById("inv-label").value = "";
+        await loadTeachingPanel();
+      } catch (err) { status.textContent = err.message; status.className = "status warn"; }
+    };
+
+    load().then(() => { loadSponsoredPanel().catch(()=>{}); loadTeachingPanel().catch(()=>{}); });
   </script>
 </body>
 </html>

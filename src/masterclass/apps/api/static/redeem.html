@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>You're invited · Music Masterclass</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root { color-scheme: dark; --bg:#0b0d12; --panel:rgba(22,24,32,.94); --panel-edge:rgba(255,255,255,.06); --ink:#f5f1e8; --ink-soft:#c5c0b3; --ink-mute:#7a7669; --gold:#c9a96a; --rule:rgba(201,169,106,.22); --danger:#d97a6c; --good:#8ec585; }
+    * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font-family:"Inter",system-ui,sans-serif; min-height:100vh; display:grid; place-items:center; padding:24px; }
+    .card { background:var(--panel); border:1px solid var(--panel-edge); border-radius:8px; padding:34px 32px; max-width:460px; width:100%; text-align:center; }
+    .mark { width:40px; height:40px; border:1px solid var(--gold); color:var(--gold); border-radius:6px; display:grid; place-items:center; font-weight:700; font-size:20px; margin:0 auto 18px; }
+    h1 { font-size:22px; margin:0 0 10px; } p { color:var(--ink-soft); line-height:1.6; margin:0 0 16px; }
+    .teacher { color:var(--gold); font-weight:600; }
+    button, .button { background:var(--gold); color:#1a1610; border:0; border-radius:5px; padding:13px 22px; font:600 14px "Inter",sans-serif; cursor:pointer; text-decoration:none; display:inline-block; }
+    button:disabled { opacity:.5; cursor:default; }
+    .privacy { font-size:12px; color:var(--ink-mute); line-height:1.55; margin-top:18px; border-top:1px solid var(--rule); padding-top:16px; }
+    .err { color:var(--danger); }
+    .good { color:var(--good); }
+    a { color:var(--gold); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="mark">m</div>
+    <div id="content"><p>Loading your invitation…</p></div>
+  </div>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("invite") || "";
+    const content = document.getElementById("content");
+
+    async function api(url, options) {
+      const r = await fetch(url, { ...(options || {}), headers: { "Content-Type":"application/json", ...((options||{}).headers || {}) } });
+      const data = await r.json().catch(() => ({}));
+      return { ok: r.ok, status: r.status, data };
+    }
+    async function signedIn() {
+      const r = await fetch("/auth/me");
+      return r.ok;
+    }
+    function loginUrl() {
+      return `/auth/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+    }
+
+    async function start() {
+      if (!token) { content.innerHTML = `<h1>Invalid link</h1><p class="err">This invitation link is missing its code.</p>`; return; }
+      const prev = await api(`/api/sponsorships/redeem/preview?invite=${encodeURIComponent(token)}`);
+      if (!prev.ok) {
+        content.innerHTML = `<h1>Invitation unavailable</h1><p class="err">${prev.data.detail || "This invite link is not valid."}</p><p><a href="/">Go to Fermata</a></p>`;
+        return;
+      }
+      const t = prev.data;
+      const privacy = `<div class="privacy">Your teacher sponsors your AI usage and can see how many lessons you run (up to ${t.daily_lesson_cap}/day), but <strong>not</strong> your recordings unless you choose to share one.</div>`;
+      if (await signedIn()) {
+        content.innerHTML = `<h1>You're invited</h1><p><span class="teacher">${escapeHtml(t.teacher_name)}</span> invites you to use Fermata for free, on their Gemini key.</p>`
+          + `<button id="accept">Accept invitation</button><p id="msg" style="margin-top:14px"></p>${privacy}`;
+        document.getElementById("accept").onclick = accept;
+      } else {
+        content.innerHTML = `<h1>You're invited</h1><p><span class="teacher">${escapeHtml(t.teacher_name)}</span> invites you to use Fermata for free, on their Gemini key.</p>`
+          + `<a class="button" href="${loginUrl()}">Sign in with Google to accept</a>${privacy}`;
+      }
+    }
+
+    async function accept() {
+      const btn = document.getElementById("accept");
+      const msg = document.getElementById("msg");
+      btn.disabled = true; msg.textContent = "Setting up…";
+      const res = await api("/api/sponsorships/redeem", { method:"POST", body: JSON.stringify({ invite: token }) });
+      if (!res.ok) { msg.className = "err"; msg.textContent = res.data.detail || "Could not redeem this invite."; btn.disabled = false; return; }
+      msg.className = "good";
+      msg.innerHTML = `✓ You're set — ${escapeHtml(res.data.teacher_name)} is sponsoring your AI lessons (${res.data.lessons_remaining_today}/day). Redirecting…`;
+      setTimeout(() => window.location.href = "/", 1800);
+    }
+
+    function escapeHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c])); }
+    start();
+  </script>
+</body>
+</html>
