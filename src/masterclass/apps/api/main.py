@@ -1953,6 +1953,7 @@ def create_app():
         from masterclass.agent_tools.catalog import tool_catalog_text
         from masterclass.engine.instruments import (
             load_instrument_profile,
+            musical_system_instruction_for_profile,
             system_instruction_for_profile,
         )
         from masterclass.engine.prompt_evidence import build_evidence_digest
@@ -2003,13 +2004,37 @@ def create_app():
             frame_keys_list = []
 
         # Mirror the order of _build_user_contents exactly so what the viewer
-        # shows = what the model sees (modulo the binary blobs).
+        # shows = what the model sees (modulo the binary blobs). The lesson is
+        # TWO passes: Pass 1 (the master's fresh-ears read) feeds Pass 2 (the
+        # teaching assistant that grounds + structures it). Show both.
+        pass1_model = os.environ.get("MASTERCLASS_MUSICAL_PASS_MODEL", "gemini-3.1-pro-preview")
+        pass2_model = os.environ.get("MASTERCLASS_TEACH_MODEL", "gemini-2.5-pro")
+        first_listen_text = ""
+        fl_key = manifest.artifacts.get("lesson/musical_first_listen.md")
+        if fl_key and storage.exists(fl_key):
+            try:
+                first_listen_text = storage.read_bytes(fl_key).decode("utf-8")
+            except Exception:
+                first_listen_text = ""
+
         parts: list[dict[str, Any]] = []
-        parts.append({"kind": "system", "label": "System instruction", "text": system_instruction})
-        parts.append({"kind": "text", "label": "Evidence digest", "text": evidence_digest or "(empty)"})
+        # --- PASS 1: the master's musical first listen ---
+        parts.append({
+            "kind": "system",
+            "label": f"PASS 1 — system prompt (musical first listen · {pass1_model})",
+            "text": musical_system_instruction_for_profile(profile),
+        })
         parts.append({
             "kind": "text",
-            "label": "Recording briefing",
+            "label": f"PASS 1 — OUTPUT (the master's read · {pass1_model})",
+            "text": first_listen_text or "(two-pass disabled or first listen not persisted for this lesson)",
+        })
+        # --- PASS 2: the teaching assistant grounds + structures it ---
+        parts.append({"kind": "system", "label": f"PASS 2 — system prompt (teaching assistant · {pass2_model})", "text": system_instruction})
+        parts.append({"kind": "text", "label": "PASS 2 input — Evidence digest", "text": evidence_digest or "(empty)"})
+        parts.append({
+            "kind": "text",
+            "label": "PASS 2 input — Recording briefing",
             "text": (
                 f"Repertoire: {manifest.repertoire or '(unknown)'}\n"
                 f"Movement: {manifest.movement or '(unknown)'}\n"
@@ -2018,24 +2043,7 @@ def create_app():
                 f"Student notes: {(manifest.notes or '(none)').strip()}\n"
             ),
         })
-        parts.append({"kind": "text", "label": "Prior takes of this piece", "text": prior_context or "(no prior lessons)"})
-
-        # Pass 1 (musical first listen) — the "fresh ears" read that gets
-        # injected into the Pass 2 context. Read the persisted artifact so the
-        # viewer shows exactly what grounded the second pass.
-        first_listen_text = ""
-        fl_key = manifest.artifacts.get("lesson/musical_first_listen.md")
-        if fl_key and storage.exists(fl_key):
-            try:
-                first_listen_text = storage.read_bytes(fl_key).decode("utf-8")
-            except Exception:
-                first_listen_text = ""
-        pass1_model = os.environ.get("MASTERCLASS_MUSICAL_PASS_MODEL", "gemini-3.1-pro-preview")
-        parts.append({
-            "kind": "text",
-            "label": f"Pass 1 — musical first listen ({pass1_model})",
-            "text": first_listen_text or "(two-pass disabled or first listen not persisted for this lesson)",
-        })
+        parts.append({"kind": "text", "label": "PASS 2 input — Prior takes (footnote / continuity only)", "text": prior_context or "(no prior lessons)"})
         if audio_key:
             parts.append({
                 "kind": "binary-omitted",

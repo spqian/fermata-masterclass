@@ -275,17 +275,17 @@
         <!-- 5. Raw LLM I/O -->
         <div class="panel-card collapsed" id="panel-raw">
           <div class="panel-head" data-toggle="panel-raw">
-            <h2>Full LLM context (input &amp; output)</h2>
-            <span class="badge">teach-context (text only) · raw_teacher_response.json · tool-calls</span>
+            <h2>Two-pass LLM context (Pass 1 master read → Pass 2 grounding)</h2>
+            <span class="badge">pass-1 prompt+output · pass-2 prompt+context · final response · tool-calls</span>
             <span class="chev"></span>
           </div>
           <div class="panel-body">
-            <h3 style="margin:0 0 6px; font-size:12px; color:var(--ink-mute); letter-spacing:.08em;">FULL LLM CONTEXT (text parts only — audio / score images / video frames omitted)</h3>
+            <h3 style="margin:0 0 6px; font-size:12px; color:var(--ink-mute); letter-spacing:.08em;">FULL TWO-PASS CONTEXT (text parts only — audio / score images / video frames omitted)</h3>
             <div id="teach-context-summary" class="placeholder">loading…</div>
             <div id="teach-context-parts"></div>
-            <h3 style="margin:14px 0 6px; font-size:12px; color:var(--ink-mute); letter-spacing:.08em;">RAW LLM RESPONSE (JSON)</h3>
+            <h3 style="margin:14px 0 6px; font-size:12px; color:var(--ink-mute); letter-spacing:.08em;">PASS 2 — RAW FINAL RESPONSE (JSON)</h3>
             <pre id="raw-response">loading…</pre>
-            <h3 style="margin:14px 0 6px; font-size:12px; color:var(--ink-mute); letter-spacing:.08em;">TOOL CALLS</h3>
+            <h3 style="margin:14px 0 6px; font-size:12px; color:var(--ink-mute); letter-spacing:.08em;">PASS 2 — TOOL CALLS</h3>
             <pre id="raw-tool-calls">loading…</pre>
           </div>
         </div>

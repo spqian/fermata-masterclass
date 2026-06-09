@@ -311,54 +311,15 @@ def _build_user_contents(
     ]
     if first_listen:
         contents.append(
-            "# Your first-listen musical assessment (your own ears, before any history or measurements)\n\n"
+            "# Your first-listen musical assessment — THE MASTER'S LESSON (this is your spine)\n\n"
             + first_listen
-            + "\n\nThis is your gesture-by-gesture walkthrough of the passage, from your own ears and the score, with no "
-            "student history or measurements. In this pass you VERIFY and SHARPEN it and turn it into the final "
-            "comments — you do NOT start over and you do NOT collapse it into a sparse list.\n\n"
-            "**COVERAGE — make the lesson feel like a real masterclass:** walk the passage gesture by gesture, in "
-            "performance order, the way you did on first listen. EVERY gesture in your first-listen walkthrough should "
-            "become at least one comment, carrying over its interpretation and its PRAISE — do not quietly drop the "
-            "encouraging, shaping observations and keep only the faults. Most comments are `interpretive` — coaching or "
-            "sincere praise about a real musical gesture (shape, line, voicing, character, where the phrase is going). A "
-            "smaller number are `diagnostic` — a measurable defect you confirm this pass. A lesson that is mostly "
-            "critiques has failed this rule. Do NOT drop praise or interpretive guidance to shorten the list; that "
-            "density and warmth is the point. Aim to keep roughly as many comments as gestures you walked through "
-            "(typically 10-20), in order.\n\n"
-            "**HARD RULE — this prevents made-up criticism:** every comment must trace to EITHER (a) a gesture/"
-            "observation in your first-listen walkthrough above, OR (b) a fact you just confirmed this pass with a "
-            "measurement tool (inspect_intonation / measure_trill / measure_tempo / measure_dynamics / etc.). "
-            "Interpretation and shaping advice about a gesture that is really there need only (a). But any DIAGNOSTIC "
-            "claim — a note out of tune, a trill present/uneven, an ornament omitted, the tempo rushed, a wrong note — "
-            "needs (b) a tool result OR something you can clearly SEE in the score image. If a diagnostic claim is "
-            "neither heard-on-first-listen nor tool/image-confirmed, convert it to interpretive shaping advice or DROP "
-            "it.\n\n"
-            "**Tools GRADE; they do not INTRODUCE premises.** A measurement tool tells you about the AUDIO (what was "
-            "played), never about what the SCORE intends. Use a tool only to verify or quantify something your first "
-            "listen or the score already suggested — NOT to manufacture a claim about the notation. Any ornament you "
-            "mention must make MUSICAL SENSE on its note (a cadential/structural/peak note, not a passing note or the "
-            "downbeat of a fast run); if a candidate location is musically implausible you mis-located it — move it to "
-            "the nearby note where it fits, or drop it. NEVER use a 'no trill / scalar run' measurement to claim the "
-            "student omitted an ornament — that only means no trill in that window; listen across the whole gesture "
-            "first. Do NOT assert a note, accidental, or ornament is wrong or 'omitted' off a single mis-windowed "
-            "measurement.\n\n"
-            "**RESOLVE every `[chord: ...]` marker — your first-listen chord names are UNVERIFIED guesses, and you "
-            "frequently MISREAD the notes.** For EACH `[chord: NAME]` in your walkthrough above — including ones inside "
-            "interpretive or praise comments, not just diagnostic ones — verify it before using it: (1) call "
-            "`identify_chord(midi_measure=N)` to pull the chord's notes from the SCORE, and (2) independently read the "
-            "notes off the SCORE IMAGE and call `identify_chord(notes=[...])`. Do NOT reuse the notes or name from your "
-            "first listen (e.g. if Pass 1 said 'Eb major (Eb-Bb-G)' you must re-derive, not trust it). Use the verified "
-            "`name` and add `tool:identify_chord(...)` to that comment's `provenance`. If the two sources DISAGREE, or "
-            "`confident` is false, or the score notes are sparse (OMR dropped tones), do NOT name the chord — describe "
-            "the harmony loosely instead ('a dark, dissonant arrival', 'a warm major chord'). A chord NAME that is not "
-            "backed by an `identify_chord` call in that comment's provenance is a hallucination: remove the name. Your "
-            "final JSON must contain NO `[chord: ...]` markers.\n\n"
-            "The student's history below tells you what to LISTEN for and whether PAST issues improved; it is NOT a "
-            "source of new defects to assert here. If a prior-lesson weakness (e.g. 'your trills were uneven in an "
-            "earlier passage') does not actually show up in THIS take, either say it improved or don't mention it — "
-            "do NOT transplant it onto a note here to keep the theme alive. Keep the genuine musical insights from your "
-            "first listen, ground the measurable ones with tools, drop what doesn't hold up, and add continuity only as "
-            "progress/regression on things you can actually hear or measure in this take.\n"
+            + "\n\nThe above is the master teacher's read of this performance — gesture by gesture, from their own "
+            "ears, eyes, and the score. It IS the lesson. Your task this pass (per your instructions) is to ground it "
+            "and write it down for the student: carry over every gesture in order — its praise, interpretation, and "
+            "corrections — in the master's own voice; verify each measurable specific with a tool (chords via "
+            "`identify_chord`, trills via `measure_trill`, intonation via `inspect_intonation`, etc.); resolve every "
+            "`[chord: ...]` marker; and anchor each comment to its measure/beat. Do NOT re-judge the playing or start "
+            "a separate critique, and do NOT flatten the master's vivid coaching into generic notes.\n"
         )
     contents.extend([
         "# Recording briefing\n\n"
@@ -367,7 +328,7 @@ def _build_user_contents(
         f"Instrument: {manifest.instrument or manifest.instrument_profile or '(unspecified)'}\n"
         f"Measures: {manifest.metadata.get('first_measure')}–{manifest.metadata.get('last_measure')}\n"
         f"Student notes: {(manifest.notes or '(none)').strip()}\n",
-        "# Your memory of this student (tendencies from prior takes — things to check, not facts about today)\n\n" + (prior_context or "(no prior lessons)") + "\n",
+        "# Prior takes of this piece (a FOOTNOTE — for 'improved / still developing' only, never a source of comments)\n\n" + (prior_context or "(no prior lessons)") + "\n",
         "# Recording (audio)\n",
     ])
 
