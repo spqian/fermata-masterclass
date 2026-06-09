@@ -2061,17 +2061,21 @@ def create_app():
             })
         else:
             parts.append({"kind": "binary-omitted", "label": "Score images (0)", "text": "(no score images available)"})
+        # Pass 2 no longer ingests the frames inline (the master watched them in
+        # Pass 1; Pass 2 verifies motion on demand via watch/get_frames). Show a
+        # compact pointer + filename list rather than the full storage keys.
         if frame_keys_list:
+            frame_names = ", ".join(k.rsplit("/", 1)[-1] for k in frame_keys_list)
             parts.append({
-                "kind": "binary-omitted",
-                "label": f"Video frames ({len(frame_keys_list)})",
-                "text": "\n".join(
-                    f"[binary omitted] video frame {i + 1}: {k}"
-                    for i, k in enumerate(frame_keys_list)
+                "kind": "text",
+                "label": f"PASS 2 input — Video (not inline; {len(frame_keys_list)} frames available via watch/get_frames)",
+                "text": (
+                    "The master reviewed the video in Pass 1; Pass 2 verifies motion claims on demand with "
+                    "watch/get_frames.\nSampled frames: " + frame_names
                 ),
             })
         else:
-            parts.append({"kind": "binary-omitted", "label": "Video frames (0)", "text": "(no frames available)"})
+            parts.append({"kind": "text", "label": "PASS 2 input — Video", "text": "(no frames available)"})
         parts.append({"kind": "text", "label": "Score note inventory", "text": inventory or "(no score note inventory available)"})
         from masterclass.engine.teach_lesson import _TASK_PROMPT_TEXT
         parts.append({"kind": "text", "label": "Task prompt", "text": _TASK_PROMPT_TEXT})

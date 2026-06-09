@@ -78,19 +78,19 @@ class TeachConfig:
 
 _TASK_PROMPT_TEXT = (
     "# Your task\n\n"
-    "Listen to the recording. Examine the score. **Examine the video frames** above — they are not decoration; "
-    "comment on what you see (hand position, fingering, posture, pedaling, bow technique, etc.) when something is genuinely visible. "
-    "Use `get_frames` to extract additional frames at any moment of interest (e.g. around tricky passages or suspicious sounds). "
-    "Use investigation tools to fact-check measurable claims. "
+    "Ground and write up the master's first-listen lesson. Walk it gesture by gesture, in performance order, keeping "
+    "the master's voice. Verify each measurable specific with a tool (chords via `identify_chord`, trills via "
+    "`measure_trill`, intonation via `inspect_intonation`, dynamics via `measure_dynamics`, tempo via "
+    "`measure_tempo`), and confirm any MOTION/technique claim with `watch` / `get_frames` (the master already "
+    "reviewed the video). Read pitches/accidentals/ornaments off the score IMAGE, not the OMR inventory. "
     "Then produce the final v2 `comments_enriched.json` as a single JSON code block. "
     "The JSON must include `summary`, `lesson`, `progress_notes`, `measure_timestamps`, and `comments`; "
     "each comment must include `references` with measure/beat/note_name/page/system_index/note_id when possible. "
-    "Aim for 5-12 tool calls. For `comments`, give ONE comment per gesture in your first-listen walkthrough, in "
-    "performance order — typically 12-25 comments, a continuous masterclass tour, not a sparse fault list. Tag "
-    "each comment `comment_type`: `interpretive` (coaching or praise about a real gesture — most comments) or "
-    "`diagnostic` (a measurable defect you confirmed with a tool or can clearly see in the score image), and "
-    "`valence`: `praise` | `refine` | `critique`. Keep praise comments (use severity `info`); they make the lesson "
-    "feel real. Include at least one technique/visual comment if anything is visible in the frames."
+    "Aim for 5-12 tool calls. For `comments`, give ONE comment per gesture in the first-listen walkthrough, in "
+    "performance order — typically 10-20 comments, a continuous masterclass tour, not a sparse fault list. Tag "
+    "each comment `comment_type` (`interpretive` coaching/praise — most — or `diagnostic` defect you confirmed) and "
+    "`valence` (`praise` | `refine` | `critique`). Keep praise comments (use severity `info`); they make the lesson "
+    "feel real. Include at least one technique/visual comment when the video shows something useful."
 )
 
 
@@ -365,14 +365,19 @@ def _build_user_contents(
         else:
             contents.append("(no score images available)\n")
 
-    contents.append("\n# Sample video frames (for technique/visual observations)\n")
+    # The master (Pass 1) already reviewed the video frames and captured the
+    # visual observations in the first listen. Pass 2 verifies specific MOTION
+    # claims on demand with `watch` / `get_frames` (targeted, real video) rather
+    # than re-ingesting all sampled stills, so we don't attach the frames inline.
     frame_keys = _frame_keys(storage, manifest, config.max_video_frames)
-    for index, key in enumerate(frame_keys, start=1):
-        contents.append(f"video frame {index}: {key.rsplit('/', 1)[-1]}")
-        part = _file_part(storage, provider, key, "image/jpeg", config=config, uploaded=uploaded)
-        contents.append(part if part is not None else {"mime_type": "image/jpeg", "data": storage.read_bytes(key), "label": f"frame-{index}"})
-    if not frame_keys:
-        contents.append("(no frames available)\n")
+    contents.append(
+        "\n# Video\n\n"
+        f"The master already watched the recording ({len(frame_keys)} frames sampled across it) and their visual "
+        "observations are in the first listen above. To VERIFY a specific motion/technique claim (bow speed/tilt, a "
+        "string crossing, posture), call `watch(start_sec, end_sec, question)` for a short real clip, or "
+        "`get_frames` for a fresh burst — these are sharper than the sampled stills. Keep any window inside the "
+        "recording.\n"
+    )
 
     contents.append("\n# Score note inventory (for note_id citations in your final output)\n\n" + (inventory or "(no score note inventory available)") + "\n")
     contents.append(_TASK_PROMPT_TEXT)
