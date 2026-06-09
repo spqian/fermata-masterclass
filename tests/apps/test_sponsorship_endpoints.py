@@ -157,3 +157,61 @@ def test_disabled_kill_switch_hides_endpoints(sp_client, monkeypatch):
     monkeypatch.setenv("MASTERCLASS_SPONSORSHIP_ENABLED", "false")
     sp_client.as_user("teacher-1")
     assert sp_client.get("/api/sponsorships/invites").status_code == 404
+
+
+def _new_lesson_for(tmp_path, user_id: str) -> str:
+    from masterclass.core.models import TenantContext
+    from masterclass.core.sessions import SessionStore
+    from masterclass.storage.local import LocalObjectStorage
+    store = SessionStore(LocalObjectStorage(Path(str(tmp_path / "adls"))))
+    m = store.create(TenantContext(user_id, user_id), repertoire="Test")
+    return m.session.session_id
+
+
+def _no_threads(monkeypatch):
+    import threading
+
+    class _NoThread:
+        def __init__(self, *a, **k):
+            pass
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(threading, "Thread", _NoThread)
+
+
+def test_daily_cap_charged_and_enforced_over_http(sp_client, tmp_path, monkeypatch):
+    _no_threads(monkeypatch)  # rerun spawns a background pipeline; stub it out
+    sp_client.as_user("teacher-1")
+    token = _mint(sp_client, daily_lesson_cap=2)["url"].split("invite=", 1)[1]
+    sp_client.as_user("student-1")
+    sp_client.post("/api/sponsorships/redeem", json={"invite": token})
+
+    # rerun is a billable lesson-run endpoint and charges the daily cap.
+    lesson_id = _new_lesson_for(tmp_path, "student-1")
+    assert sp_client.post(f"/lessons/{lesson_id}/rerun").status_code == 200
+    assert sp_client.post(f"/lessons/{lesson_id}/rerun").status_code == 200
+    r = sp_client.post(f"/lessons/{lesson_id}/rerun")
+    assert r.status_code == 429, r.text  # over the teacher's daily cap
+
+    sp_client.as_user("teacher-1")
+    students = sp_client.get("/api/sponsorships/students").json()["students"]
+    assert students[0]["lessons_today"] == 2
+    assert students[0]["lessons_remaining_today"] == 0
+
+
+def test_student_with_own_key_is_not_capped(sp_client, tmp_path, monkeypatch):
+    _no_threads(monkeypatch)
+    from masterclass.core.user_profiles import UserProfileStore
+    from masterclass.storage.local import LocalObjectStorage
+    UserProfileStore(LocalObjectStorage(Path(str(tmp_path / "adls")))).set_gemini_key("student-2", "OWNKEY")
+
+    sp_client.as_user("teacher-1")
+    token = _mint(sp_client, daily_lesson_cap=1)["url"].split("invite=", 1)[1]
+    sp_client.as_user("student-2")
+    # own key takes precedence over sponsorship -> never capped
+    sp_client.post("/api/sponsorships/redeem", json={"invite": token})
+    lesson_id = _new_lesson_for(tmp_path, "student-2")
+    for _ in range(3):
+        assert sp_client.post(f"/lessons/{lesson_id}/rerun").status_code == 200

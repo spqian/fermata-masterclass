@@ -2343,6 +2343,7 @@ def create_app():
         """
         manifest = store.load_by_id(ctx, session_id)
         _require_lesson_kind(manifest)
+        _charge_sponsored_lesson(ctx.user_id)
         masterclass_id = manifest.metadata.get("masterclass_id")
         # Wipe failed-stage errors so the UI shows them as running again.
         cleared: list[str] = []
@@ -2383,6 +2384,7 @@ def create_app():
         """
         manifest = store.load_by_id(ctx, session_id)
         _require_lesson_kind(manifest)
+        _charge_sponsored_lesson(ctx.user_id)
         masterclass_id = manifest.metadata.get("masterclass_id")
         # Reset stale "running" markers so the UI starts polling fresh.
         for stage_state in (
@@ -2411,6 +2413,11 @@ def create_app():
             if not message:
                 raise HTTPException(status_code=400, detail="message is required")
             check_message_size(message)
+            # Chat bills the (possibly sponsored) key, so gate it like other
+            # billable paths: resolvable key + sponsored daily-cap check (429
+            # when the student is over their teacher's cap). Not incremented —
+            # chat turns are separately bounded by the per-conversation cap.
+            _require_user_has_gemini_key(ctx.user_id)
             manifest = store.load_by_id(ctx, session_id)
             _require_lesson_kind(manifest)
             if manifest.state != JobState.READY:
@@ -2744,6 +2751,7 @@ def create_app():
         ctx: TenantContext = Depends(tenant_from_header),
     ) -> dict:
         _require_user_has_gemini_key(ctx.user_id)
+        _charge_sponsored_lesson(ctx.user_id)
         # Validate parent integrity: lesson must exist, kind=lesson,
         # owned by caller, and the comment must exist.
         parent = _load_lesson_manifest(store, ctx, session_id)
@@ -2802,6 +2810,7 @@ def create_app():
         ctx: TenantContext = Depends(tenant_from_header),
     ) -> dict:
         _require_user_has_gemini_key(ctx.user_id)
+        _charge_sponsored_lesson(ctx.user_id)
         try:
             mc = masterclasses.load_by_id(ctx, masterclass_id)
         except FileNotFoundError as exc:
@@ -2929,6 +2938,7 @@ def create_app():
     @app.post("/drills/{drill_session_id}/retry")
     def retry_drill(drill_session_id: str, ctx: TenantContext = Depends(tenant_from_header)) -> dict:
         drill = _load_drill_manifest(ctx, drill_session_id)
+        _charge_sponsored_lesson(ctx.user_id)
         # Clear failed-stage markers so the pipeline reruns them; ready
         # stages are preserved (resume mode in run_drill_pipeline).
         cleared: list[str] = []
