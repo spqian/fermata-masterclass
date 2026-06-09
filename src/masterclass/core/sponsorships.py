@@ -469,3 +469,25 @@ class SponsorshipStore:
             usage["estimated_cost_usd"] = round(float(usage.get("estimated_cost_usd", 0.0)) + max(0.0, float(cost_usd or 0.0)), 4)
             usage["updated_at"] = _now()
             self.storage.write_json(self._usage_key(student_id, usage["date_utc"]), usage)
+
+    def month_usage(self, student_id: str, *, yyyymm: str | None = None) -> dict[str, Any]:
+        """Sum a student's sponsored usage across the given UTC month."""
+        yyyymm = yyyymm or datetime.now(UTC).strftime("%Y%m")
+        prefix = f"sponsorships/_usage/{_safe_id(student_id)}_{_safe_id(yyyymm)}"
+        lessons = 0
+        cost = 0.0
+        in_tok = 0
+        out_tok = 0
+        for key in self.storage.list_keys(prefix):
+            row = self._read(key) or {}
+            lessons += int(row.get("lessons", 0) or 0)
+            cost += float(row.get("estimated_cost_usd", 0.0) or 0.0)
+            in_tok += int(row.get("input_tokens", 0) or 0)
+            out_tok += int(row.get("output_tokens", 0) or 0)
+        return {
+            "month": yyyymm,
+            "lessons": lessons,
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "estimated_cost_usd": round(cost, 4),
+        }

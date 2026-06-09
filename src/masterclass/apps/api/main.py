@@ -15,7 +15,9 @@ from masterclass.auth.google_oauth import (
     complete_google_callback,
     get_session_user_id,
     build_login_redirect,
+    load_invite_token,
     set_session_cookie,
+    sign_invite_token,
     OAUTH_COOKIE_NAME,
 )
 from masterclass.core.artifact_catalog import ArtifactCatalog
@@ -26,6 +28,11 @@ from masterclass.core.masterclasses import MasterclassStore
 from masterclass.core.models import JobState, SESSION_KIND_DRILL, SESSION_KIND_LESSON
 from masterclass.core.models import TenantContext
 from masterclass.core.sessions import SessionStore
+from masterclass.core.sponsorships import (
+    SponsorshipError,
+    SponsorshipStore,
+    sponsorship_enabled,
+)
 from masterclass.core.user_profiles import DEFAULT_MODEL, UserProfileStore
 from masterclass.engine.score_prep import ScorePrepConfig, prepare_score, select_score_pages_for_lesson
 from masterclass.engine.analysis import analyze_session, build_evidence_packet
@@ -71,6 +78,15 @@ if BaseModel is not None:
         clear_gemini_key: bool = False
         preferred_model: str | None = None
         pro_mode: bool | None = None
+
+    class CreateInviteRequest(BaseModel):
+        label: str | None = None
+        expires_in_days: int | None = None
+        max_redemptions: int | None = None
+        daily_lesson_cap: int | None = None
+
+    class RedeemRequest(BaseModel):
+        invite: str
 
 
 _COMMENT_ID_SAFE = re.compile(r"[^A-Za-z0-9_.-]")
@@ -201,6 +217,7 @@ def create_app():
     store = SessionStore(storage)
     jobs = JobStore(storage)
     user_profiles = UserProfileStore(storage)
+    sponsorships = SponsorshipStore(storage)
     static_dir = Path(__file__).resolve().parent / "static"
     score_prep_model = os.environ.get("MASTERCLASS_SCORE_PREP_MODEL", "gemini-2.5-pro")
     midi_find_model = os.environ.get("MASTERCLASS_MIDI_FIND_MODEL", "gemini-2.5-flash")
@@ -224,11 +241,44 @@ def create_app():
             user_key = None
         if user_key:
             return user_key
+
+        # Sponsored fallback: a teacher lets this student draw on the teacher's
+        # key. The key never leaves the server — we decrypt it under the
+        # teacher's own identity (AAD = teacher_id) and use it in-process only.
+        # NOTE: cap enforcement is intentionally NOT done here. This resolver is
+        # called many times per lesson (every stage); enforcing here would break
+        # an in-flight lesson the moment it crosses the cap. Caps are checked at
+        # the creation gate (_require_user_has_gemini_key) and charged once per
+        # lesson (_charge_sponsored_lesson).
+        if sponsorship_enabled():
+            sp = sponsorships.active_for_student(user_id)
+            if sp is not None:
+                try:
+                    teacher_key = user_profiles.get_gemini_key_plain(sp.teacher_id)
+                except FileNotFoundError:
+                    teacher_key = None
+                if teacher_key:
+                    return teacher_key
+                # Teacher cleared their key — retire the sponsorship cleanly.
+                sponsorships.mark_sponsor_key_gone(sp)
+
         if _server_default_key_allowed():
             server_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
             if server_key:
                 return server_key
         raise HTTPException(status_code=402, detail="Add your Gemini API key in Settings to run a lesson")
+
+    def _sponsored_for(user_id: str):
+        """Return the student's active sponsorship if they have NO own key and
+        sponsorship is enabled, else None. Own key always takes precedence."""
+        if not sponsorship_enabled():
+            return None
+        try:
+            if user_profiles.get_gemini_key_plain(user_id):
+                return None
+        except FileNotFoundError:
+            pass
+        return sponsorships.active_for_student(user_id)
 
     def _require_user_has_gemini_key(user_id: str) -> None:
         """Block creation operations that would later need a Gemini key.
@@ -237,6 +287,9 @@ def create_app():
         POST /sessions, and the practice-clip endpoints so the user gets a
         clean 402 BEFORE we write any artifacts. Without this, the upload
         would succeed and stages would fail later with confusing errors.
+
+        For sponsored students this also enforces the teacher's daily lesson
+        cap (read-only) so they get a clean 429 before any work is done.
         """
         try:
             _gemini_api_key_for_user(user_id)
@@ -245,6 +298,27 @@ def create_app():
                 status_code=402,
                 detail="You need a Gemini API key to create lessons. Add yours in Settings (https://aistudio.google.com/apikey).",
             )
+        sp = _sponsored_for(user_id)
+        if sp is not None:
+            try:
+                sponsorships.check_cap(sp)
+            except SponsorshipError as exc:
+                raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+
+    def _charge_sponsored_lesson(user_id: str) -> None:
+        """Count one sponsored lesson against the teacher's daily cap.
+
+        Call at the lesson-RUN endpoints (after _require_user_has_gemini_key).
+        Re-checks the cap then reserves a seat. No-op for users on their own key.
+        """
+        sp = _sponsored_for(user_id)
+        if sp is None:
+            return
+        try:
+            sponsorships.check_cap(sp)
+        except SponsorshipError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+        sponsorships.record_lesson(sp)
 
     def _build_llm_provider_for_user(user_id: str, config=None):
         if os.environ.get("MASTERCLASS_LLM_PROVIDER", "gemini").lower() == "dry-run":
@@ -700,6 +774,170 @@ def create_app():
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    # ----------------------------------------------------------------------
+    # Sponsorships (teachers sponsor students' Gemini usage). See
+    # doc/sponsorship.md. Share *use* of the key, never the key.
+    # ----------------------------------------------------------------------
+
+    def _require_sponsorship_enabled() -> None:
+        if not sponsorship_enabled():
+            raise HTTPException(status_code=404, detail="Sponsorship is not available.")
+
+    def _display_name_for(user_id: str) -> str:
+        try:
+            p = user_profiles.load(user_id)
+            return p.display_name or p.email or user_id
+        except FileNotFoundError:
+            return user_id
+
+    def _invite_url(request: Request, token: str) -> str:
+        base = f"{request.url.scheme}://{request.url.netloc}"
+        return f"{base}/redeem?invite={token}"
+
+    @app.post("/api/sponsorships/invites")
+    def create_sponsorship_invite(
+        request: Request,
+        body: CreateInviteRequest = Body(default=None),
+        ctx: TenantContext = Depends(tenant_from_header),
+    ) -> dict:
+        _require_sponsorship_enabled()
+        # A teacher must actually have a key to sponsor anyone.
+        try:
+            if not user_profiles.get_gemini_key_plain(ctx.user_id):
+                raise HTTPException(status_code=402, detail="Add your own Gemini API key in Settings before inviting students.")
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=402, detail="Add your own Gemini API key in Settings before inviting students.") from exc
+        body = body or CreateInviteRequest()
+        invite = sponsorships.create_invite(
+            teacher_id=ctx.user_id,
+            label=body.label or "",
+            expires_in_days=body.expires_in_days or 90,
+            max_redemptions=body.max_redemptions or 30,
+            daily_lesson_cap=body.daily_lesson_cap or 3,
+        )
+        token = sign_invite_token(invite.invite_id)
+        return {"invite": invite.public_json(), "url": _invite_url(request, token)}
+
+    @app.get("/api/sponsorships/invites")
+    def list_sponsorship_invites(
+        request: Request,
+        ctx: TenantContext = Depends(tenant_from_header),
+    ) -> dict:
+        _require_sponsorship_enabled()
+        out = []
+        for inv in sponsorships.list_invites_for_teacher(ctx.user_id):
+            row = inv.public_json()
+            row["url"] = _invite_url(request, sign_invite_token(inv.invite_id))
+            out.append(row)
+        return {"invites": out}
+
+    @app.post("/api/sponsorships/invites/{invite_id}/revoke")
+    def revoke_sponsorship_invite(
+        invite_id: str,
+        ctx: TenantContext = Depends(tenant_from_header),
+    ) -> dict:
+        _require_sponsorship_enabled()
+        try:
+            invite = sponsorships.revoke_invite(teacher_id=ctx.user_id, invite_id=invite_id)
+        except SponsorshipError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+        return {"invite": invite.public_json()}
+
+    @app.get("/api/sponsorships/students")
+    def list_sponsored_students(ctx: TenantContext = Depends(tenant_from_header)) -> dict:
+        _require_sponsorship_enabled()
+        students = []
+        for sp in sponsorships.students_for_teacher(ctx.user_id):
+            today = sponsorships.get_usage(sp.student_id)
+            month = sponsorships.month_usage(sp.student_id)
+            students.append({
+                "student_id": sp.student_id,
+                "name": _display_name_for(sp.student_id),
+                "since": sp.created_at,
+                "daily_lesson_cap": sp.daily_lesson_cap,
+                "lessons_today": int(today.get("lessons", 0)),
+                "lessons_remaining_today": sponsorships.lessons_remaining_today(sp),
+                "lessons_this_month": month["lessons"],
+                "cost_this_month_usd": month["estimated_cost_usd"],
+            })
+        return {"students": students}
+
+    @app.delete("/api/sponsorships/students/{student_id}")
+    def revoke_sponsored_student(
+        student_id: str,
+        ctx: TenantContext = Depends(tenant_from_header),
+    ) -> dict:
+        _require_sponsorship_enabled()
+        try:
+            sp = sponsorships.revoke_student(teacher_id=ctx.user_id, student_id=student_id)
+        except SponsorshipError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+        return {"student": sp.public_json()}
+
+    @app.get("/api/sponsorships/redeem/preview")
+    def preview_sponsorship_invite(invite: str = Query(...)) -> dict:
+        """Public preview of an invite (no sign-in, no state change)."""
+        _require_sponsorship_enabled()
+        invite_id = load_invite_token(invite)
+        if not invite_id:
+            raise HTTPException(status_code=400, detail="This invite link is not valid.")
+        try:
+            inv = sponsorships.preview_invite(invite_id)
+        except SponsorshipError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+        return {
+            "teacher_name": _display_name_for(inv.teacher_id),
+            "daily_lesson_cap": inv.per_student_daily_lesson_cap,
+            "label": inv.label,
+            "seats_remaining": inv.seats_remaining,
+        }
+
+    @app.post("/api/sponsorships/redeem")
+    def redeem_sponsorship_invite(
+        body: RedeemRequest = Body(...),
+        ctx: TenantContext = Depends(tenant_from_header),
+    ) -> dict:
+        _require_sponsorship_enabled()
+        invite_id = load_invite_token(body.invite)
+        if not invite_id:
+            raise HTTPException(status_code=400, detail="This invite link is not valid.")
+        try:
+            sp = sponsorships.redeem(invite_id=invite_id, student_id=ctx.user_id)
+        except SponsorshipError as exc:
+            raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc
+        return {
+            "sponsorship": sp.public_json(),
+            "teacher_name": _display_name_for(sp.teacher_id),
+            "lessons_remaining_today": sponsorships.lessons_remaining_today(sp),
+        }
+
+    @app.get("/api/sponsorships/me")
+    def my_sponsorship(ctx: TenantContext = Depends(tenant_from_header)) -> dict:
+        _require_sponsorship_enabled()
+        sp = sponsorships.active_for_student(ctx.user_id)
+        if sp is None:
+            return {"sponsored": False}
+        return {
+            "sponsored": True,
+            "teacher_name": _display_name_for(sp.teacher_id),
+            "daily_lesson_cap": sp.daily_lesson_cap,
+            "lessons_remaining_today": sponsorships.lessons_remaining_today(sp),
+            "since": sp.created_at,
+        }
+
+    @app.post("/api/sponsorships/me/leave")
+    def leave_sponsorship(ctx: TenantContext = Depends(tenant_from_header)) -> dict:
+        _require_sponsorship_enabled()
+        sp = sponsorships.student_leave(ctx.user_id)
+        return {"left": sp is not None}
+
+    @app.get("/redeem", response_class=HTMLResponse)
+    def redeem_page() -> HTMLResponse:
+        return HTMLResponse(
+            (static_dir / "redeem.html").read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+        )
+
     @app.get("/", response_class=HTMLResponse)
     def ingest_page() -> HTMLResponse:
         return HTMLResponse(
@@ -1143,6 +1381,7 @@ def create_app():
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail="masterclass not found") from exc
 
+        _charge_sponsored_lesson(ctx.user_id)
         lesson_movement = _clean_optional(movement) or class_manifest.movement
         manifest = store.create(
             ctx,
@@ -1196,6 +1435,7 @@ def create_app():
     @app.post("/sessions")
     def create_session(body: CreateSessionRequest, ctx: TenantContext = Depends(tenant_from_header)) -> dict:
         _require_user_has_gemini_key(ctx.user_id)
+        _charge_sponsored_lesson(ctx.user_id)
         manifest = store.create(
             ctx,
             source_filename=body.source_filename,
