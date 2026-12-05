@@ -1,0 +1,131 @@
+.lesson-page {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.lesson-page button, .lesson-player select, .lesson-player input[type="file"] {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
+.lesson-page > header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
+.lesson-player { padding-block-start: 0; }
+.lesson-layout, .lesson-stage { display: grid; gap: 1rem; align-items: start; }
+.takeaway-brief { margin-block-end: 1rem; padding-block: .35rem; }
+.takeaway-brief summary {
+  align-content: center;
+  min-block-size: 44px;
+  color: var(--gold);
+  font-size: 1.22rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+#takeaway { padding-block-end: .65rem; }
+#takeaway ul { padding-inline-start: 1.25rem; }
+.practice-list li + li { margin-block-start: .65rem; }
+
+@supports (interpolate-size: allow-keywords) and selector(::details-content) {
+  .takeaway-brief::details-content {
+    block-size: 0;
+    overflow: clip;
+    interpolate-size: allow-keywords;
+    transition: block-size .2s ease, content-visibility .2s allow-discrete;
+  }
+  .takeaway-brief[open]::details-content { block-size: auto; }
+}
+
+.lesson-media {
+  position: sticky;
+  inset-block-start: env(safe-area-inset-top);
+  z-index: 1;
+  padding: .5rem;
+  background: var(--bg);
+}
+.lesson-media video { display: block; max-block-size: 36vh; }
+
+.comment-rail { position: relative; margin-inline: 22px; min-block-size: 44px; }
+.comment-rail progress {
+  position: absolute;
+  inset: 50% auto auto 0;
+  transform: translateY(-50%);
+  appearance: none;
+  inline-size: 100%;
+  block-size: .3rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--panel-edge);
+  color: var(--gold);
+}
+.comment-rail progress::-webkit-progress-bar { background: var(--panel-edge); border-radius: 1rem; }
+.comment-rail progress::-webkit-progress-value { background: var(--gold); border-radius: 1rem; }
+.comment-rail progress::-moz-progress-bar { background: var(--gold); border-radius: 1rem; }
+.comment-pins { position: absolute; inset: 0; }
+.comment-pin {
+  position: absolute;
+  inset-block-start: 0;
+  transform: translateX(-50%);
+  inline-size: 44px;
+  block-size: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+}
+.comment-pin::before {
+  content: "";
+  display: block;
+  inline-size: .7rem;
+  block-size: .7rem;
+  margin: auto;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.comment-pin[data-tone="strength"] { color: var(--good); }
+.comment-pin[data-tone="priority"] { color: var(--danger); }
+.comment-pin:is(:focus-visible, [aria-current="true"]) { z-index: 1; }
+.comment-pin[aria-current="true"]::before { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px currentColor; }
+
+.player-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+.player-heading h2, .active-comment h3 { margin: 0; }
+.active-comment .row { margin-block-start: .65rem; }
+.active-comment { touch-action: pan-y pinch-zoom; scroll-margin-block-start: calc(36vh + 5rem); }
+#comment-navigation { touch-action: manipulation; }
+.player-tuning { display: flex; flex-wrap: wrap; gap: .3rem 1rem; padding-block: .65rem; font-size: .875rem; }
+#score-page { margin-block-start: .65rem; }
+#score-page[data-seekable] img { cursor: crosshair; }
+#measure-picker { margin-block-start: .65rem; max-inline-size: 16rem; }
+
+.lesson-drawer {
+  position: fixed;
+  inset: auto env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  z-index: 2;
+  max-block-size: 68vh;
+  max-block-size: 68dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block-end: max(1.15rem, env(safe-area-inset-bottom));
+  border-radius: 1rem 1rem 0 0;
+  background: var(--bg);
+  box-shadow: 0 -.5rem 2rem var(--bg);
+}
+.drawer-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .65rem; }
+.drawer-tabs button[aria-selected="true"] { border-color: var(--gold); color: var(--gold); }
+
+@media (min-width: 64rem) {
+  .lesson-layout.drawer-open { grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr); }
+  .lesson-media, .lesson-drawer { position: static; }
+  .active-comment { scroll-margin-block-start: 1rem; }
+  .lesson-media video { max-block-size: 60vh; }
+  .lesson-drawer { max-block-size: none; overflow: visible; border-radius: 1rem; box-shadow: none; padding-block-end: 1.15rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .takeaway-brief::details-content { transition: none; }
+}
