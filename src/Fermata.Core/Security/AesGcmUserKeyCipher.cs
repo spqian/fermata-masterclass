@@ -28,7 +28,7 @@ public sealed class AesGcmUserKeyCipher : IUserKeyCipher, IDisposable
         Span<byte> key = stackalloc byte[KeySize];
         try
         {
-            if (!Convert.TryFromBase64String(base64Key, key, out var length) || length != KeySize)
+            if (!TryDecodeKey(base64Key.Trim(), key))
                 throw new FormatException("The encryption key must be 32 bytes encoded as base64.");
             return new AesGcmUserKeyCipher(key);
         }
@@ -36,6 +36,14 @@ public sealed class AesGcmUserKeyCipher : IUserKeyCipher, IDisposable
         {
             CryptographicOperations.ZeroMemory(key);
         }
+    }
+
+    private static bool TryDecodeKey(string text, Span<byte> destination)
+    {
+        if (Convert.TryFromBase64String(text, destination, out var length) && length == KeySize)
+            return true;
+        var unpadded = text.TrimEnd('=');
+        return Base64Url.TryDecodeFromChars(unpadded, destination, out length) && length == KeySize;
     }
 
     public static string GenerateBase64Key()

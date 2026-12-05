@@ -1,10 +1,13 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Fermata.Core.Abstractions;
 using Fermata.Core.Models;
 using Fermata.Core.Security;
 using Fermata.Core.Stores;
 using Fermata.Web.Auth;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +17,75 @@ namespace Fermata.Web.Tests;
 
 public sealed class AuthAndSponsorshipTests
 {
+    [Fact]
+    public async Task ProductionAcceptsV2EnvVarFallbacksAndFernetKey()
+    {
+        var raw = new byte[32];
+        for (var i = 0; i < raw.Length; i++)
+            raw[i] = (byte)(i * 7 + 0xf8);
+        var fernetKey = $"{Base64Url.EncodeToString(raw)}=";
+
+        await using var factory = new FermataFactory();
+        await using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("MASTERCLASS_KEY_ENCRYPTION_KEY", fernetKey);
+            builder.UseSetting("GOOGLE_OAUTH_CLIENT_ID", "v2-client-id");
+            builder.UseSetting("GOOGLE_OAUTH_CLIENT_SECRET", "v2-client-secret");
+            builder.UseSetting("GOOGLE_OAUTH_REDIRECT_URI", "https://fermata.example.com/auth/callback");
+            builder.UseSetting("ALLOW_SERVER_DEFAULT_KEY", "true");
+            builder.UseSetting("GEMINI_API_KEY", "server-default-gemini-key");
+        });
+
+        var cipher = app.Services.GetRequiredService<IUserKeyCipher>();
+        var encrypted = cipher.Encrypt("user-gemini-key", "user-1");
+        Assert.Equal("user-gemini-key", cipher.Decrypt(encrypted, "user-1"));
+
+        var resolver = app.Services.GetRequiredService<IGeminiKeyResolver>();
+        Assert.Equal("server-default-gemini-key", await resolver.ResolveAsync("user-1", CancellationToken.None));
+
+        using var client = app.CreateClient(new() { AllowAutoRedirect = false });
+        var cfg = await GetJsonAsync(client, "/auth/config", CancellationToken.None);
+        Assert.True(cfg.GetProperty("google_enabled").GetBoolean());
+        Assert.False(cfg.GetProperty("dev_login_enabled").GetBoolean());
+
+        using var login = await client.GetAsync("/auth/login");
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        var query = QueryHelpers.ParseQuery(login.Headers.Location!.Query);
+        Assert.Equal("v2-client-id", query["client_id"].ToString());
+        Assert.Equal("https://fermata.example.com/auth/callback", query["redirect_uri"].ToString());
+    }
+
+    [Fact]
+    public async Task ForwardedHeadersDriveOAuthRedirectUriAndNonBase64LegacyKeyDoesNotCrash()
+    {
+        await using var factory = new FermataFactory();
+        await using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("MASTERCLASS_KEY_ENCRYPTION_KEY", "a-plain-passphrase-at-least-32-bytes-long!");
+            builder.UseSetting("GOOGLE_OAUTH_CLIENT_ID", "v2-client-id");
+            builder.UseSetting("GOOGLE_OAUTH_CLIENT_SECRET", "v2-client-secret");
+            builder.UseSetting("ALLOW_SERVER_DEFAULT_KEY", "false");
+            builder.UseSetting("GEMINI_API_KEY", "server-default-gemini-key");
+        });
+
+        var cipher = app.Services.GetRequiredService<IUserKeyCipher>();
+        Assert.Equal("secret", cipher.Decrypt(cipher.Encrypt("secret", "user-1"), "user-1"));
+
+        var resolver = app.Services.GetRequiredService<IGeminiKeyResolver>();
+        Assert.Null(await resolver.ResolveAsync("user-1", CancellationToken.None));
+
+        using var client = app.CreateClient(new() { AllowAutoRedirect = false });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/auth/login");
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        request.Headers.Add("X-Forwarded-Host", "fermata.azurecontainerapps.io");
+        using var login = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        var query = QueryHelpers.ParseQuery(login.Headers.Location!.Query);
+        Assert.Equal("https://fermata.azurecontainerapps.io/auth/callback", query["redirect_uri"].ToString());
+    }
+
     [Fact]
     public async Task KeyEncryptedWithAnOldSecretIsTreatedAsMissing()
     {

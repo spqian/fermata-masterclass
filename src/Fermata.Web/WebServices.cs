@@ -89,9 +89,18 @@ internal static class WebServices
     {
         var config = services.GetRequiredService<IConfiguration>();
         var auth = services.GetRequiredService<AuthOptions>();
-        var key = config["MASTERCLASS_USER_KEY_ENCRYPTION_KEY"];
-        return key is not null ? AesGcmUserKeyCipher.FromBase64Key(key)
-            : new AesGcmUserKeyCipher(HMACSHA256.HashData(auth.Secret, Encoding.UTF8.GetBytes("fermata/user-key/v1")));
+        if (NonEmpty(config["MASTERCLASS_USER_KEY_ENCRYPTION_KEY"]) is { } explicitKey)
+            return AesGcmUserKeyCipher.FromBase64Key(explicitKey);
+        if (NonEmpty(config["MASTERCLASS_KEY_ENCRYPTION_KEY"]) is { } legacyKey)
+        {
+            try { return AesGcmUserKeyCipher.FromBase64Key(legacyKey); }
+            catch (FormatException)
+            {
+                return new AesGcmUserKeyCipher(HMACSHA256.HashData(
+                    Encoding.UTF8.GetBytes(legacyKey), Encoding.UTF8.GetBytes("fermata/user-key/v1")));
+            }
+        }
+        return new AesGcmUserKeyCipher(HMACSHA256.HashData(auth.Secret, Encoding.UTF8.GetBytes("fermata/user-key/v1")));
     }
 
     private static string Required(IConfiguration config, string key) =>

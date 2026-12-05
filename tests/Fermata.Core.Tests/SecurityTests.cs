@@ -21,6 +21,20 @@ public sealed class SecurityTests
     }
 
     [Fact]
+    public void Cipher_accepts_url_safe_base64_fernet_key()
+    {
+        var raw = new byte[32];
+        for (var i = 0; i < raw.Length; i++)
+            raw[i] = (byte)(i * 7 + 0xf8);
+        var fernetKey = $"{Base64Url.EncodeToString(raw)}=";
+        Assert.True(fernetKey.Contains('-') || fernetKey.Contains('_'));
+
+        using var cipher = AesGcmUserKeyCipher.FromBase64Key(fernetKey);
+        var ciphertext = cipher.Encrypt("fernet-key-secret", "user-1");
+        Assert.Equal("fernet-key-secret", cipher.Decrypt(ciphertext, "user-1"));
+    }
+
+    [Fact]
     public void Cipher_rejects_wrong_owner_and_modified_tag()
     {
         using var cipher = AesGcmUserKeyCipher.FromBase64Key(AesGcmUserKeyCipher.GenerateBase64Key());

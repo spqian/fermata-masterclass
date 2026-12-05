@@ -61,8 +61,11 @@ internal sealed class SponsoredGeminiKey(SponsorshipService sponsorships, Sponso
     }
 }
 
-internal sealed class DefaultGeminiKey(IConfiguration config, AuthOptions auth)
+internal sealed class DefaultGeminiKey(IConfiguration config)
 {
-    public string? Get() => auth.Development && config.GetValue<bool>("ALLOW_SERVER_DEFAULT_KEY")
-        && !string.IsNullOrWhiteSpace(config["GEMINI_API_KEY"]) ? config["GEMINI_API_KEY"] : null;
+    public string? Get() => IsTruthy(config["ALLOW_SERVER_DEFAULT_KEY"])
+        && !string.IsNullOrWhiteSpace(config["GEMINI_API_KEY"]) ? config["GEMINI_API_KEY"]!.Trim() : null;
+
+    private static bool IsTruthy(string? value) =>
+        value?.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "on";
 }
