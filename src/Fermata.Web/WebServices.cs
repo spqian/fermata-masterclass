@@ -30,6 +30,7 @@ internal static class WebServices
         services.AddSingleton<IFfmpegRunner>(sp => CreateFfmpegRunner(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton<SessionStore>().AddSingleton<MasterclassStore>().AddSingleton<ChatStore>();
         services.AddSingleton<UserProfileStore>().AddSingleton<SponsorshipStore>();
+        services.AddSingleton<ICommunityIndex, ObjectStorageCommunityIndex>().AddSingleton<PeerCommentStore>();
         services.AddFermataScore().AddFermataAudio().AddFermataAgent();
         services.ConfigureHttpJsonOptions(o =>
         {
