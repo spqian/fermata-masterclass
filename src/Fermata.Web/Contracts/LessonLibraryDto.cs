@@ -23,5 +23,5 @@ internal sealed record LessonLibraryItem(
     DateTimeOffset UpdatedAt,
     string PlayerUrl,
     string EventsUrl,
-    string Visibility = "private",
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ShareUrl = null);
+    LessonVisibility Visibility,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ShareUrl);

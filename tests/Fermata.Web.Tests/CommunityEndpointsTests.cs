@@ -23,9 +23,11 @@ public sealed class CommunityEndpointsTests
         var path = $"/api/lessons/{lesson.Session.SessionId}/visibility";
         var token = await PublishAsync(owner, path, "unlisted");
         Assert.Matches("^[A-Za-z0-9_-]{22}$", token);
+        await AssertLibrarySharingAsync("unlisted", $"/api/share/{token}");
         Assert.Empty((await GetJsonAsync(viewer, "/api/community", default)).EnumerateArray());
         Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync($"/api/share/{token}")).StatusCode);
         Assert.Equal(token, await PublishAsync(owner, path, "community"));
+        await AssertLibrarySharingAsync("community", $"/api/share/{token}");
         var community = await GetJsonAsync(viewer, "/api/community?instrument=VIOLIN&q=prelude&limit=100", default);
         Assert.Equal(token, Assert.Single(community.EnumerateArray()).GetProperty("share_token").GetString());
         using var revoked = await owner.PutAsJsonAsync(path, new { visibility = "private" });
@@ -33,6 +35,7 @@ public sealed class CommunityEndpointsTests
         var privateView = await revoked.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.Null, privateView.GetProperty("share_token").ValueKind);
         Assert.Equal(JsonValueKind.Null, privateView.GetProperty("share_url").ValueKind);
+        await AssertLibrarySharingAsync("private", null);
         Assert.Null(await app.Services.GetRequiredService<ICommunityIndex>().FindByTokenAsync(token));
         foreach (var suffix in new[] { "", "/comments", "/video", "/score-map", "/score-prep", "/intonation", "/score-page/1", "/peer-comments" })
         {
@@ -41,6 +44,15 @@ public sealed class CommunityEndpointsTests
             Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
         }
         Assert.Empty((await GetJsonAsync(viewer, "/api/community", default)).EnumerateArray());
+
+        async Task AssertLibrarySharingAsync(string visibility, string? shareUrl)
+        {
+            var library = await GetJsonAsync(owner, "/api/lessons", default);
+            var item = Assert.Single(library.GetProperty("items").EnumerateArray());
+            Assert.Equal(lesson.Session.SessionId, item.GetProperty("session_id").GetString());
+            Assert.Equal(visibility, item.GetProperty("visibility").GetString());
+            Assert.Equal(shareUrl, item.GetProperty("share_url").GetString());
+        }
     }
 
     [Fact]

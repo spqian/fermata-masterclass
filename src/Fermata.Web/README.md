@@ -27,6 +27,8 @@ restart interrupts a take, reopen the interrupted lesson from the library and
 use **Run again**. The home page lists your lessons; use **New lesson** (`/new`)
 to upload a take. After the upload finishes, processing continues even if you
 leave the player. The library refreshes while lessons are processing.
+The lesson library API (`/api/lessons`) includes each lesson's visibility and
+its share URL when published. Private lessons return a null share URL.
 
 For grounded takes, install FFmpeg and, for PDF uploads, Poppler. For optional
 note recognition, install JDK 21 and Audiveris 5.6.2 and set `AUDIVERIS_HOME`

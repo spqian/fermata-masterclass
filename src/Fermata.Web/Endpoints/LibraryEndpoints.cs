@@ -60,7 +60,8 @@ internal static class LibraryEndpoints
             items.Add(new(id, session.MasterclassId, session.Repertoire, session.Movement, lessonInstrument,
                 session.HasScore, session.State, progress.StatusBucket, live, progress.ProgressPercent,
                 progress.CurrentStage, progress.CurrentStageLabel, progress.ErrorMessage, session.CreatedAt,
-                session.UpdatedAt, $"/lessons/{id}/player", $"/api/sessions/{id}/events"));
+                session.UpdatedAt, $"/lessons/{id}/player", $"/api/sessions/{id}/events",
+                session.Sharing?.Visibility ?? LessonVisibility.Private, CommunityEndpoints.ShareUrl(session.Sharing)));
         }
         return Results.Ok(new LessonLibraryResponse(totalCount, activeCount, items));
     }

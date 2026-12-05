@@ -116,8 +116,12 @@ internal static class CommunityEndpoints
         }
         return Results.Ok(new LessonVisibilityView(visibility,
             visibility == LessonVisibility.Private ? null : token,
-            visibility == LessonVisibility.Private ? null : $"/api/share/{token}"));
+            ShareUrl(next)));
     }
+
+    internal static string? ShareUrl(LessonSharingState? sharing) =>
+        sharing is { Visibility: not LessonVisibility.Private, ShareToken: { Length: > 0 } token }
+            ? $"/api/share/{token}" : null;
 
     private static async Task<IResult> CommunityAsync(HttpContext http, ICommunityIndex index, SessionStore sessions,
         CancellationToken ct, string? instrument = null, string? q = null, int? limit = null)
