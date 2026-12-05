@@ -49,7 +49,9 @@ public sealed class AuthAndSponsorshipTests
         Assert.True(cfg.GetProperty("google_enabled").GetBoolean());
         Assert.False(cfg.GetProperty("dev_login_enabled").GetBoolean());
 
-        using var login = await client.GetAsync("/auth/login");
+        using var loginRequest = new HttpRequestMessage(HttpMethod.Get, "/auth/login");
+        loginRequest.Headers.Host = "fermata.example.com";
+        using var login = await client.SendAsync(loginRequest);
         Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
         var query = QueryHelpers.ParseQuery(login.Headers.Location!.Query);
         Assert.Equal("v2-client-id", query["client_id"].ToString());
@@ -103,6 +105,32 @@ public sealed class AuthAndSponsorshipTests
 
         var resolver = app.Services.GetRequiredService<IGeminiKeyResolver>();
         Assert.Null(await resolver.ResolveAsync(userId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task LoginAndWwwRequestsRedirectToCanonicalCallbackOriginBeforeSettingOAuthCookie()
+    {
+        await using var factory = new FermataFactory();
+        await using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("GOOGLE_OAUTH_CLIENT_ID", "client-id");
+            builder.UseSetting("GOOGLE_OAUTH_CLIENT_SECRET", "client-secret");
+            builder.UseSetting("GOOGLE_OAUTH_REDIRECT_URI", "https://fermatalesson.com/auth/callback");
+        });
+        using var client = app.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = false });
+
+        using var wwwHome = new HttpRequestMessage(HttpMethod.Get, "/?from=www");
+        wwwHome.Headers.Host = "www.fermatalesson.com";
+        using var wwwResp = await client.SendAsync(wwwHome);
+        Assert.Equal(HttpStatusCode.MovedPermanently, wwwResp.StatusCode);
+        Assert.Equal("https://fermatalesson.com/?from=www", wwwResp.Headers.Location?.ToString());
+
+        using var altLogin = new HttpRequestMessage(HttpMethod.Get, "/auth/login?return_to=%2Fsettings");
+        altLogin.Headers.Host = "fermata-api.example.azurecontainerapps.io";
+        using var altResp = await client.SendAsync(altLogin);
+        Assert.Equal(HttpStatusCode.Redirect, altResp.StatusCode);
+        Assert.Equal("https://fermatalesson.com/auth/login?return_to=%2Fsettings", altResp.Headers.Location?.ToString());
+        Assert.False(altResp.Headers.Contains("Set-Cookie"));
     }
 
     [Fact]

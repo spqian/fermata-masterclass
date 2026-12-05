@@ -14,7 +14,10 @@ public sealed class GoogleOAuthClient(HttpClient client, AuthOptions options, Se
     public string Begin(HttpContext http, string? returnTo)
     {
         EnsureConfigured();
-        var flow = new OAuthFlow(RandomToken(), RandomToken(), SafeReturn(returnTo), DateTimeOffset.UtcNow.Add(Lifetime));
+        var safeReturn = SafeReturn(returnTo);
+        if (CanonicalLoginRedirect(http, safeReturn) is { } canonicalLogin)
+            return canonicalLogin;
+        var flow = new OAuthFlow(RandomToken(), RandomToken(), safeReturn, DateTimeOffset.UtcNow.Add(Lifetime));
         cookies.Write(http, FlowCookie, flow, Lifetime);
         return QueryHelpers.AddQueryString(AuthorizeUrl, new Dictionary<string, string?>
         {
@@ -22,6 +25,15 @@ public sealed class GoogleOAuthClient(HttpClient client, AuthOptions options, Se
             ["scope"] = "openid email profile", ["state"] = flow.State, ["code_challenge_method"] = "S256",
             ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(flow.Verifier)))
         });
+    }
+
+    private string? CanonicalLoginRedirect(HttpContext http, string safeReturn)
+    {
+        if (!Uri.TryCreate(options.CallbackUrl, UriKind.Absolute, out var callback)
+            || string.Equals(http.Request.Host.Value, callback.Authority, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var origin = callback.GetLeftPart(UriPartial.Authority);
+        return QueryHelpers.AddQueryString($"{origin}{http.Request.PathBase}/auth/login", "return_to", safeReturn);
     }
 
     public async Task<(GoogleIdentity Identity, string ReturnTo)> ExchangeAsync(HttpContext http, string? code,

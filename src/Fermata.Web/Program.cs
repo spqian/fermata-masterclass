@@ -1,4 +1,5 @@
 using Fermata.Web;
+using Fermata.Web.Auth;
 using Fermata.Web.Endpoints;
 using Microsoft.AspNetCore.HttpOverrides;
 
@@ -12,6 +13,21 @@ var forwardedHeaders = new ForwardedHeadersOptions
 forwardedHeaders.KnownIPNetworks.Clear();
 forwardedHeaders.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeaders);
+if (Uri.TryCreate(app.Services.GetRequiredService<AuthOptions>().CallbackUrl, UriKind.Absolute, out var canonicalCallback))
+{
+    var wwwHost = "www." + canonicalCallback.Authority;
+    var canonicalOrigin = canonicalCallback.GetLeftPart(UriPartial.Authority);
+    app.Use((HttpContext http, RequestDelegate next) =>
+    {
+        if ((HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+            && string.Equals(http.Request.Host.Value, wwwHost, StringComparison.OrdinalIgnoreCase))
+        {
+            http.Response.Redirect($"{canonicalOrigin}{http.Request.PathBase}{http.Request.Path}{http.Request.QueryString}", permanent: true);
+            return Task.CompletedTask;
+        }
+        return next(http);
+    });
+}
 app.Use((HttpContext http, RequestDelegate next) => WebHttp.HandleErrorsAsync(http, next, http.RequestAborted));
 app.UseStaticFiles(new StaticFileOptions
 {
