@@ -19,3 +19,11 @@ dotnet test tests/Fermata.Core.Tests
 The lesson progress view shows teacher milestones as they happen: media upload, drafting and evidence checks, optional audio review, and finalization. These messages are sent as `pipeline` SSE events for `agentic_teacher` with `status: "running"`. They aren't saved to the session manifest and are cleared when the stage ends.
 
 For a take with a score, use **From bar** and **To bar** to narrow alignment to an excerpt. Both are optional. To change the bounds on an existing take, call `POST /lessons/{id}/rerun?first_measure=9&last_measure=22`. Omitted parameters keep their saved values; an empty parameter clears that bound (e.g. `?first_measure=&last_measure=` restores auto-detection).
+
+## Safe sharing and community
+
+Lessons remain private by default. Owners can `PUT /api/lessons/{id}/visibility` with `{"visibility":"unlisted"}` or `{"visibility":"community"}` once a lesson is ready. The response supplies a token and relative share URL. Switching between shared modes preserves the token; setting `private` immediately revokes public access.
+
+Signed-in users can browse `GET /api/community` with optional `instrument`, `q`, and `limit` (1..50). Token holders can read `/api/share/{token}` and its `/comments`, `/video`, `/peer-comments`, and score/evidence routes. Responses project only lesson content, never private manifests, model usage, tool calls, keys, or chats. Signed-in users can post a peer comment with `body` (1..2000 characters), optional `timestamp_sec` (non-negative), and optional `measure` (positive). Only the comment author or lesson owner can delete it.
+
+The object-storage community index and peer comments require no additional infrastructure. Web mutations use the host's `StateGate`; this is process-local serialization, not a distributed transaction. Multi-host deployments should replace the index and mutation coordination together with a transactional shared implementation.

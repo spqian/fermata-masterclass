@@ -8,8 +8,14 @@ public static class StorageKeys
     public const string MasterclassManifestName = "masterclass.json";
     public const string SessionManifestName = "session.json";
     public const string UserProfilesPrefix = "user_profiles/";
+    public const string CommunityTokensPrefix = "community/tokens/";
     public const string SponsorshipInvitesPrefix = "sponsorships/invites/";
     public const string SponsorshipRecordsPrefix = "sponsorships/by_student/";
+
+    public static string CommunityToken(string shareToken) => $"{CommunityTokensPrefix}{Id(shareToken, nameof(shareToken))}.json";
+    public static string CommunityCommentsPrefix(string shareToken) => $"community/comments/{Id(shareToken, nameof(shareToken))}/";
+    public static string CommunityComment(string shareToken, string commentId) =>
+        $"{CommunityCommentsPrefix(shareToken)}{Id(commentId, nameof(commentId))}.json";
 
     public static string MasterclassesPrefix(TenantContext tenant) => $"{UserPrefix(tenant.TenantId, tenant.UserId)}/masterclasses/";
     public static string SessionsPrefix(TenantContext tenant) => $"{UserPrefix(tenant.TenantId, tenant.UserId)}/sessions/";

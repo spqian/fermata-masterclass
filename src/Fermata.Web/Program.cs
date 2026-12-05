@@ -19,6 +19,7 @@ app.MapProfile();
 app.MapSponsorships();
 app.MapTakes();
 app.MapLessons();
+app.MapCommunity();
 app.MapLessonChat();
 app.MapDrills();
 app.MapGet("/", (IWebHostEnvironment env) => WebHttp.Page(env, "index"));
