@@ -1,96 +1,21 @@
-# Fermata Masterclass
+# Fermata v3
 
-> An LLM-powered masterclass coach for musicians — multimodal video + audio + score analysis.
+Fermata is a .NET 10 foundation for a score- and audio-grounded music masterclass. `Fermata.Core` defines the persisted models and service contracts. Score, Audio, Agent and Web are scaffolded; the Wave 0 web host does not expose application endpoints yet.
 
-A user uploads a **score PDF**, a **performance video**, and a short description of the piece. In a few minutes, Fermata returns a structured masterclass critique:
-
-- a teacher's **takeaway** (artistic summary, what works, areas to develop, this week's practice, plan for next take)
-- 5–15 time-anchored **comments** with severity, references to specific bars/notes, and the audio/video evidence the teacher used
-- a **player** that follows the audio along the score with bar-level highlighting
-- **continuity across takes** — subsequent recordings are critiqued in the context of prior lessons
-
-The reference MIDI is automatically located on Mutopia.org for most catalog repertoire — no upload needed in the common case.
-
-## How it works (10-second version)
-
-```
-PDF score   ──►  Audiveris OMR + visual barline detection  ──►  score layout
-performance ──►  ffmpeg → audio + frames                   ──►  HMM Viterbi alignment
-                                                                    │
-                                                                    ▼
-                              Gemini 2.5 Pro agentic teacher  ──►  comments + lesson
-                              (with tools: listen / watch /
-                               intonation / dynamics / ...)
+```shell
+dotnet build Fermata.sln
+dotnet test tests/Fermata.Core.Tests
 ```
 
-Three model classes work together:
+## Core integration
 
-- **Audiveris** — deterministic optical music recognition (PDF → MusicXML)
-- **Gemini 2.5 Flash** — fast utility tasks (MIDI picker, query normalizer)
-- **Gemini 2.5 Pro** — the agentic teacher, given audio, score images, video frames, mechanical measurements, and prior-lesson context
+- **Persistence:** Use `StorageKeys` for the v2 object layout and `FermataJson.Options` for application JSON. `LocalObjectStorage` accepts a dedicated root controlled by the app. `AdlsObjectStorage` accepts a Gen2 DFS endpoint and an existing filesystem; its default credential needs data-plane access. A missing object raises `FileNotFoundException` on reads; document store loads return `null`. Store writes are upserts, not cross-document transactions.
+- **BYO keys:** Load a base64-encoded 32-byte secret with `AesGcmUserKeyCipher.FromBase64Key`, using the same stable Google subject as associated data for encryption and decryption. Keep the key outside source control and stable across restarts. The v3 ciphertext format differs from v2; existing encrypted keys must be re-entered or migrated separately.
+- **Media:** `FfmpegRunner` accepts explicit paths to `ffmpeg` and `ffprobe`, or resolves both from `PATH`. Core tests do not require those binaries or an Azure account.
+- **Score dependency:** The placeholder pins ImageSharp without consuming its assets. When adding score implementation, enable it with `EnableImageSharp=true` and configure valid Six Labors license material as required by the package.
 
-## Documentation
+## Lesson progress
 
-Full docs live in [`doc/`](./doc/README.md). Recommended reading order:
+The lesson progress view shows teacher milestones as they happen: media upload, drafting and evidence checks, optional audio review, and finalization. These messages are sent as `pipeline` SSE events for `agentic_teacher` with `status: "running"`. They aren't saved to the session manifest and are cleared when the stage ends.
 
-1. [`doc/architecture.md`](./doc/architecture.md) — system shape, storage, components
-2. [`doc/pipeline.md`](./doc/pipeline.md) — the 12-stage lesson pipeline
-3. [`doc/score-prep.md`](./doc/score-prep.md) — Audiveris + visual barline detection
-4. [`doc/alignment.md`](./doc/alignment.md) — HMM Viterbi + onset refinement
-5. [`doc/teacher.md`](./doc/teacher.md) — the agentic Gemini teacher (5 prompt layers, 11 tools, continuity)
-6. [`doc/operations.md`](./doc/operations.md) — running, debugging, repair scripts
-
-Reference material:
-
-- [`doc/data-model.md`](./doc/data-model.md) — every persistent JSON shape
-- [`doc/extending.md`](./doc/extending.md) — adding instruments, tools, score sources, models
-- [`doc/decisions.md`](./doc/decisions.md) — design decision log + bug histories
-- [`doc/limitations.md`](./doc/limitations.md) — known issues, what to invest in next
-
-## Quick start
-
-```powershell
-# 1. Clone
-git clone https://github.com/spqian/fermata-masterclass.git
-cd fermata-masterclass
-
-# 2. Install bundled toolchain (Python, ffmpeg, Audiveris, JRE)
-#    Downloads ~2 GB. See tools/README.md.
-.\scripts\install_tools.ps1
-
-# 3. Install Python deps
-tools\python\python.exe -m pip install -e ".[api,llm]"
-
-# 4. Set your Gemini API key
-"GEMINI_API_KEY=your-key-here" | Out-File -Encoding ascii .env
-
-# 5. Run the API + UI
-tools\python\python.exe -m uvicorn masterclass.apps.api.main:app --host 127.0.0.1 --port 8770
-```
-
-Open <http://127.0.0.1:8770> for the wizard.
-
-See [`doc/operations.md`](./doc/operations.md) for environment variables, debugging, and repair scripts.
-
-## Repository layout
-
-```
-src/masterclass/         Application code (~14k lines)
-  engine/                Score prep, HMM alignment, teacher orchestration
-  agent_tools/           Tools the LLM teacher can call (listen, watch, intonation, ...)
-  apps/api/              FastAPI app + wizard + player UI
-  apps/cli/              CLI entry point
-scripts/                 Repair / re-run / debug scripts
-doc/                     All documentation
-tools/                   Bundled binaries (gitignored — installed via install_tools.ps1)
-```
-
-## Status
-
-Working v2 with end-to-end Bach BWV 1001 + Chopin Op 9 No 2 lessons verified. See [`doc/limitations.md`](./doc/limitations.md) for what's still rough.
-
-## License
-
-Apache 2.0 — see [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE).
-
-Third-party tools (Audiveris, JRE, ffmpeg) are downloaded at install time and retain their respective licenses; they are not redistributed in this repository.
+For a take with a score, use **From bar** and **To bar** to narrow alignment to an excerpt. Both are optional. To change the bounds on an existing take, call `POST /lessons/{id}/rerun?first_measure=9&last_measure=22`. Omitted parameters keep their saved values; an empty parameter clears that bound (e.g. `?first_measure=&last_measure=` restores auto-detection).
