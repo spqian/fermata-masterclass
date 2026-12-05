@@ -89,6 +89,23 @@ public sealed class JsonContractTests
         Assert.Equal("m4_b2.50_Bb4", json.GetProperty("comments")[0].GetProperty("references")[0].GetProperty("note_id").GetString());
     }
 
+    [Fact]
+    public void Teacher_output_coerces_numeric_priority_and_comment_id_to_strings()
+    {
+        var (lesson, json) = RoundTrip<TeacherLessonOutput>("""
+            {"summary":"Shape the phrase","lesson":{"areas_to_develop":[{"focus":"Pulse","priority":1,"exercise":"Clap"}]},
+             "comments":[{"id":4,"category":"rhythm","severity":2,"summary":"Pulse","text":"Try clapping."}]}
+            """);
+
+        Assert.Equal("1", Assert.Single(lesson.Lesson.AreasToDevelop).Priority);
+        var comment = Assert.Single(lesson.Comments);
+        Assert.Equal("4", comment.Id);
+        Assert.Equal("2", comment.Severity);
+        Assert.Equal("1", json.GetProperty("lesson").GetProperty("areas_to_develop")[0].GetProperty("priority").GetString());
+        Assert.Equal("4", json.GetProperty("comments")[0].GetProperty("id").GetString());
+        Assert.Equal("2", json.GetProperty("comments")[0].GetProperty("severity").GetString());
+    }
+
     [Theory]
     [InlineData("[]", "")]
     [InlineData("""["note 1", "note 2"]""", "note 1\nnote 2")]

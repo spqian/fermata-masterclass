@@ -13,7 +13,7 @@ public sealed class LessonPromptBuilder(IObjectStorage storage, MediaArtifacts m
         Return exactly one JSON object with summary, lesson and comments; no prose outside the object. Use snake_case.
         Include repertoire if known, played_measures (integer list), measure_timestamps (measure, start, end in seconds)
         only when mapped, and progress_notes (string, "" if no comparable earlier take).
-        lesson: artistic_summary, what_works (strings), areas_to_develop (focus, priority, exercise),
+        lesson: artistic_summary, what_works (strings), areas_to_develop (focus, priority as "high"/"medium"/"low", exercise),
         this_week_practice (strings), next_take (one concrete goal).
         comments: objects with unique stable id, category, summary, text, start/end (seconds from the beginning),
         optional measure/beat, provenance (strings naming evidence), and references (measure, beat, note_id when verified).
