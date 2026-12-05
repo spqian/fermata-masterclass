@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lesson Player · Fermata</title><link rel="stylesheet" href="/css/fermata.css?v=2"></head>
+<body>
+<header><a class="brand" href="/">Fermata</a><nav><a href="/">Uploads</a><a href="/settings">Settings</a><span id="identity" class="row"></span></nav></header>
+<header><div><h1 id="piece">Lesson player</h1><span class="badge" id="mode" hidden></span><p id="status" role="status"></p></div></header>
+<section class="progress-card" id="progress" hidden aria-labelledby="progress-title"></section>
+<main class="player" id="lesson" hidden>
+  <section class="panel"><h2>Teacher takeaway</h2><div id="takeaway" class="stack"></div></section>
+  <section class="media stack">
+    <div class="panel"><h2>Performance</h2><video id="video" controls playsinline preload="metadata"></video></div>
+    <div class="panel" id="score" hidden>
+      <div class="row"><h2>Score follower</h2><span class="badge" id="measure"></span></div>
+      <figure class="score"><img id="score-image" alt="Score page"><span class="highlight" id="highlight" hidden></span></figure>
+    </div>
+    <div class="panel" id="tuning" hidden><h2>Tuning &amp; intonation</h2><p id="a4"></p><p id="cents" class="muted"></p></div>
+  </section>
+  <section class="stack">
+    <div class="panel"><h2>Comments &amp; drills</h2><div id="comments"></div></div>
+    <div class="panel stack">
+      <h2>Ask your teacher</h2>
+      <label>Conversation <select id="conversations"><option value="">New conversation</option></select></label>
+      <button id="delete-chat" class="secondary" type="button" disabled>Delete conversation</button>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <form class="stack" id="chat">
+        <label>Question <textarea name="message" rows="2" required maxlength="4000"></textarea></label>
+        <button>Send</button>
+      </form>
+      <p id="chat-status" role="status"></p>
+    </div>
+  </section>
+</main>
+<script type="module" src="/js/player.js?v=2"></script>
+</body>
+</html>

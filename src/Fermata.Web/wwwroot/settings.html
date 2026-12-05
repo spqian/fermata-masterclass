@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Fermata</title><link rel="stylesheet" href="/css/fermata.css"></head>
+<body>
+<header><a class="brand" href="/">Fermata</a><nav><a href="/">Uploads</a><span id="identity" class="row"></span></nav></header>
+<main>
+  <h1>Settings</h1><p id="status" role="status"></p>
+  <div class="split" id="settings" hidden>
+    <section class="stack">
+      <div class="panel">
+        <h2>Bring your own Gemini key</h2>
+        <p>Get a key from <a href="https://aistudio.google.com/apikey" rel="noreferrer">Google AI Studio</a>. Fermata encrypts it and never displays it again.</p>
+        <form class="stack" id="profile">
+          <label>Gemini API key <input id="key" type="password" maxlength="512" autocomplete="off"></label>
+          <span id="key-state" class="badge"></span>
+          <label>Preferred teacher model
+            <input id="model" list="gemini-models" placeholder="gemini-4-carbon" required maxlength="80">
+            <datalist id="gemini-models">
+              <option value="gemini-4-carbon">Gemini 4 Carbon (Workhorse · recommended)</option>
+              <option value="gemini-4-neon">Gemini 4 Neon (Frontier)</option>
+              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Lightweight)</option>
+            </datalist>
+          </label>
+          <div class="row"><button>Save settings</button><button type="button" class="secondary" id="clear">Clear key</button></div>
+        </form>
+      </div>
+      <div class="panel"><h2>My sponsorship</h2><p id="sponsorship"></p>
+        <button id="leave" type="button" class="secondary" hidden>Leave sponsorship</button>
+      </div>
+    </section>
+    <section class="panel stack">
+      <h2>Invite students</h2>
+      <p>Share usage of your key without sharing the key itself. Revoking a link also stops access for its students.</p>
+      <form class="stack" id="invite">
+        <label>Invite label <input name="label" maxlength="120"></label>
+        <div class="fields">
+          <label>Seats <input name="max_redemptions" type="number" min="1" max="500" value="30" required></label>
+          <label>Daily lessons per student <input name="daily_lesson_cap" type="number" min="1" max="100" value="3" required></label>
+          <label>Expires after (days) <input name="expires_in_days" type="number" min="1" max="365" value="90" required></label>
+        </div>
+        <button>Create invite</button>
+      </form>
+      <h3>Invite links</h3><div id="invites"></div>
+      <h3>Students</h3><div id="students"></div>
+    </section>
+  </div>
+</main>
+<script type="module" src="/js/settings.js"></script>
+</body>
+</html>

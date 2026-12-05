@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload Performance · Fermata</title><link rel="stylesheet" href="/css/fermata.css?v=2"></head>
+<body>
+<header><a class="brand" href="/">Fermata</a><nav><a href="/settings">Settings</a><span id="identity" class="row"></span></nav></header>
+<main>
+  <h1>Upload Performance</h1>
+  <p class="muted">Bring a take and its score together to get feedback you can practice from.</p>
+  <div class="split">
+    <section class="panel">
+      <form class="stack" id="take">
+        <label>Piece <select name="masterclass_id" id="piece"><option value="">New piece</option></select></label>
+        <div class="fields" id="new-piece">
+          <label>Title <input name="piece_name" id="title" maxlength="200" required></label>
+          <label>Movement <input name="movement" maxlength="200"></label>
+        </div>
+        <label id="instrument-label">Instrument <select name="instrument_profile" id="instrument">
+          <option value="piano">Piano / keyboard</option><option value="violin">Violin</option><option value="viola">Viola</option>
+          <option value="cello">Cello</option><option value="double_bass">Double bass</option><option value="winds">Wind</option>
+          <option value="voice">Voice</option><option value="generic">Other</option>
+        </select></label>
+        <label class="drop" id="video-drop">Video · drop your file here <input id="video" type="file" accept="video/*,.mov,.mkv"></label>
+        <label class="drop" id="score-drop">Score · drop a PDF or ordered photos
+          <input id="score" type="file" accept=".pdf,.jpg,.jpeg,.png" multiple>
+        </label>
+        <p id="existing-score" class="muted" hidden>Using the score already attached to this piece.</p>
+        <fieldset class="fields" id="bar-range">
+          <label>From bar <input type="number" name="first_measure" min="1" placeholder="Auto-detected"></label>
+          <label>To bar <input type="number" name="last_measure" min="1" placeholder="Auto-detected"></label>
+        </fieldset>
+        <label><input id="quick" name="quick_take" type="checkbox" value="true"> Quick Take (no score)</label>
+        <p id="quick-badge" class="badge" hidden>Video-only feedback · no bar, score, or measured intonation claims</p>
+        <label>Notes for your teacher <textarea name="notes" rows="3" maxlength="4000"></textarea></label>
+        <button id="submit">Start lesson</button>
+      </form>
+      <p id="status" role="status"></p>
+      <section class="progress-card" id="progress" hidden aria-labelledby="progress-title"></section>
+    </section>
+    <section class="panel"><h2>Recent pieces &amp; takes</h2><div id="recent" class="muted">Sign in to see your library.</div></section>
+  </div>
+</main>
+<script type="module" src="/js/upload.js?v=2"></script>
+</body>
+</html>
