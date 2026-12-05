@@ -111,17 +111,20 @@ internal sealed class TestAudioTruth : IAudioTruthService
 {
     private int calls;
     public int Calls => Volatile.Read(ref calls);
+    public Func<CancellationToken, Task>? BeforeAlignment { get; set; }
 
-    public Task<(IReadOnlyList<TranscribedNote> Notes, AlignmentResult Alignment)> TranscribeAndAlignAsync(
+    public async Task<(IReadOnlyList<TranscribedNote> Notes, AlignmentResult Alignment)> TranscribeAndAlignAsync(
         string wav16kPath, VerifiedScore score, string instrumentProfile, CancellationToken ct)
     {
         Assert.True(File.Exists(wav16kPath));
         Interlocked.Increment(ref calls);
+        if (BeforeAlignment is { } wait)
+            await wait(ct);
         TranscribedNote[] notes =
         [
             new() { PitchMidi = 60, StartSec = .25, EndSec = .75 },
             new() { PitchMidi = 62, StartSec = 2.25, EndSec = 2.75 }
         ];
-        return Task.FromResult<(IReadOnlyList<TranscribedNote>, AlignmentResult)>((notes, new ScoreAligner().Align(notes, score, ct)));
+        return (notes, new ScoreAligner().Align(notes, score, ct));
     }
 }

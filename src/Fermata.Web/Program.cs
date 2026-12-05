@@ -18,6 +18,7 @@ app.MapFermataAuth();
 app.MapProfile();
 app.MapSponsorships();
 app.MapTakes();
+app.MapLibrary();
 app.MapLessons();
 app.MapLessonChat();
 app.MapDrills();

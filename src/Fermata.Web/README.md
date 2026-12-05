@@ -23,7 +23,10 @@ set `MASTERCLASS_STORAGE_BACKEND=adls`, `MASTERCLASS_ADLS_ACCOUNT_URL`, and
 `MASTERCLASS_ADLS_FILE_SYSTEM`; the service identity needs read/write/delete
 permissions there. Run a single application instance: the bounded job queue,
 live SSE, and sponsorship write serialization are process-local. If a
-restart interrupts a take, reopen it and use **Run again**.
+restart interrupts a take, reopen the interrupted lesson from the library and
+use **Run again**. The home page lists your lessons; use **New lesson** (`/new`)
+to upload a take. After the upload finishes, processing continues even if you
+leave the player. The library refreshes while lessons are processing.
 
 For grounded takes, install FFmpeg and, for PDF uploads, Poppler. For optional
 note recognition, install JDK 21 and Audiveris 5.6.2 and set `AUDIVERIS_HOME`
