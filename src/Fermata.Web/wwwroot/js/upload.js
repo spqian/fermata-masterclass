@@ -1,4 +1,4 @@
-import { byId, el, feedback, identity, json, mountPipelineProgress } from "./common.js";
+import { byId, el, feedback, identity, json } from "./ui.js";
 
 const pieces = new Map();
 const form = byId("take");
@@ -49,34 +49,14 @@ function syncForm() {
 selection.onchange = quick.onchange = syncForm;
 syncForm();
 
-async function loadLibrary() {
-  const recent = byId("recent");
+async function loadPieces() {
   const entries = await json("/masterclasses");
-  recent.replaceChildren();
   for (const piece of entries) {
     const id = piece.masterclass.masterclass_id;
     pieces.set(id, piece);
     selection.append(el("option", [piece.piece_name, piece.movement].filter(Boolean).join(" · "), { value: id }));
   }
-  const cards = await Promise.all(entries.slice(0, 6).map(recentPiece));
-  recent.append(...cards);
-  if (!cards.length) recent.textContent = "Your uploads will appear here.";
-}
-
-async function recentPiece(piece) {
-  const entry = el("article", null, { class: "record" });
-  entry.append(el("h3", piece.piece_name));
-  const takes = await json(`/masterclasses/${encodeURIComponent(piece.masterclass.masterclass_id)}/lessons`);
-  for (const take of takes.slice(0, 3)) {
-    const id = encodeURIComponent(take.session.session_id);
-    const state = take.state === "ready" ? "ready"
-      : ["failed", "cancelled"].includes(take.state) ? "failed" : "processing";
-    const row = el("p", null, { class: "row" });
-    row.append(el("a", new Date(take.created_at).toLocaleDateString(), { href: `/lessons/${id}/player` }),
-      el("span", take.state.replaceAll("_", " "), { class: `badge ${state}` }));
-    entry.append(row);
-  }
-  return entry;
+  syncForm();
 }
 
 form.onsubmit = async event => {
@@ -86,25 +66,20 @@ form.onsubmit = async event => {
   data.append("video", video()[0]);
   if (!byId("score-drop").hidden) score().forEach(file => data.append("score", file));
   byId("submit").disabled = true;
-  const progress = byId("progress");
-  progress.hidden = true;
   feedback(status, "Uploading your take…");
   try {
     const take = await json("/api/takes", { method: "POST", body: data });
-    feedback(status, "");
-    mountPipelineProgress(progress, {
-      sessionId: take.session_id,
-      eventsUrl: take.events_url,
-      onReady: () => location.assign(take.player_url),
-      onFailed: message => {
-        feedback(status, message, true);
-        byId("submit").disabled = false;
-      }
-    });
+    location.assign(take.player_url);
   } catch (error) {
     feedback(status, error.message, true);
     byId("submit").disabled = false;
   }
 };
 
-if (await identity(byId("identity"))) loadLibrary().catch(error => feedback(status, error.message, true));
+if (await identity(byId("identity"))) {
+  byId("upload-panel").hidden = false;
+  feedback(status, "");
+  loadPieces().catch(error => feedback(status, `Could not load existing pieces: ${error.message}`, true));
+} else {
+  feedback(status, "Sign in to create a lesson.");
+}
