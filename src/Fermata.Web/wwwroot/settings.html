@@ -15,12 +15,11 @@
           <label>Gemini API key <input id="key" type="password" maxlength="512" autocomplete="off"></label>
           <span id="key-state" class="badge"></span>
           <label>Preferred teacher model
-            <input id="model" list="gemini-models" placeholder="gemini-4-carbon" required maxlength="80">
-            <datalist id="gemini-models">
+            <select id="model" required>
               <option value="gemini-4-carbon">Gemini 4 Carbon (Workhorse · recommended)</option>
               <option value="gemini-4-neon">Gemini 4 Neon (Frontier)</option>
               <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Lightweight)</option>
-            </datalist>
+            </select>
           </label>
           <div class="row"><button>Save settings</button><button type="button" class="secondary" id="clear">Clear key</button></div>
         </form>
