@@ -13,8 +13,17 @@ internal sealed class FlexibleStringConverter : JsonConverter<string>
             return reader.GetString()!;
         if (reader.TokenType == JsonTokenType.Null)
             return "";
+        if (reader.TokenType == JsonTokenType.Number)
+        {
+            using var doc = JsonDocument.ParseValue(ref reader);
+            return doc.RootElement.GetRawText();
+        }
+        if (reader.TokenType == JsonTokenType.True)
+            return "true";
+        if (reader.TokenType == JsonTokenType.False)
+            return "false";
         if (reader.TokenType != JsonTokenType.StartArray)
-            throw new JsonException("Expected a string, null, or an array of strings.");
+            throw new JsonException("Expected a string, number, boolean, null, or an array of strings.");
 
         var lines = new List<string>();
         while (reader.Read())

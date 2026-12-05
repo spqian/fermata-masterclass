@@ -7,7 +7,12 @@ const status = byId("status");
 function showProfile(profile) {
   byId("key").value = "";
   byId("key-state").textContent = profile.has_gemini_key ? `Key saved ${profile.gemini_key_masked}` : "No key saved";
-  byId("model").value = profile.preferred_model;
+  const select = byId("model");
+  const model = profile.preferred_model || "gemini-4-carbon";
+  if (![...select.options].some(o => o.value === model)) {
+    select.append(el("option", `${model} (legacy)`, { value: model }));
+  }
+  select.value = model;
   byId("clear").disabled = !profile.has_gemini_key;
 }
 

@@ -16,14 +16,19 @@ public sealed record CommentReference
 
 public sealed record TeacherComment
 {
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public required string Id { get; init; }
     public double? Start { get; init; }
     public double? End { get; init; }
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public required string Category { get; init; }
     public string? CommentType { get; init; }
     public string? Valence { get; init; }
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Severity { get; init; }
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public required string Summary { get; init; }
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public required string Text { get; init; }
     public int? Measure { get; init; }
     public double? Beat { get; init; }
@@ -34,8 +39,11 @@ public sealed record TeacherComment
 
 public sealed record AreaToDevelop
 {
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public required string Focus { get; init; }
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public required string Priority { get; init; }
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public required string Exercise { get; init; }
 }
 

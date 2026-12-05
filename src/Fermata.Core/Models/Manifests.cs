@@ -28,6 +28,7 @@ public sealed record SessionManifest
     public SessionKind Kind { get; init; } = SessionKind.Lesson;
     public JobState State { get; init; } = JobState.Created;
     public bool HasScore { get; init; }
+    public LessonSharingState? Sharing { get; init; }
     public string? MasterclassId { get; init; }
     public string? SourceFilename { get; init; }
     public string? Repertoire { get; init; }
