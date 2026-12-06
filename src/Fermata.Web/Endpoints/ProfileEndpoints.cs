@@ -18,10 +18,10 @@ internal static class ProfileEndpoints
         Results.Ok(View(await LoadAsync(http.Tenant().UserId, profiles, ct)));
 
     private static async Task<IResult> PatchAsync(HttpContext http, JsonElement body, UserProfileStore profiles,
-        IUserKeyCipher cipher, StateGate gate, CancellationToken ct)
+        IUserKeyCipher cipher, IStateGate gate, CancellationToken ct)
     {
         var id = http.Tenant().UserId;
-        using var lease = await gate.EnterAsync($"profile:{id}", ct);
+        await using var lease = await gate.EnterAsync($"profile:{id}", ct);
         var profile = await LoadAsync(id, profiles, ct);
         if (body.ValueKind != JsonValueKind.Object)
             throw new WebError(400, "Expected a profile object.");

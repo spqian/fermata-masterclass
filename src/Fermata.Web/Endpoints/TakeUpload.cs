@@ -7,7 +7,7 @@ using Fermata.Web.Pipeline;
 namespace Fermata.Web.Endpoints;
 
 internal sealed class TakeUpload(MasterclassStore pieces, SessionStore sessions, IObjectStorage storage,
-    PipelineSubmission pipeline, StateGate gate)
+    PipelineSubmission pipeline, IStateGate gate)
 {
     public async Task<SessionManifest> SubmitAsync(TenantContext tenant, IFormCollection form, CancellationToken ct)
     {
@@ -16,7 +16,7 @@ internal sealed class TakeUpload(MasterclassStore pieces, SessionStore sessions,
         var quick = UploadForms.QuickTake(form);
         if (quick && scores.Length > 0)
             throw new WebError(400, "A Quick Take cannot include score files.");
-        using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
+        await using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
         var piece = await FindPieceAsync(tenant, form, ct);
         var newPiece = UploadForms.Field(form, "masterclass_id") is null;
         var grounded = !quick && (scores.Length > 0 || ReferenceScore.Attached(piece));

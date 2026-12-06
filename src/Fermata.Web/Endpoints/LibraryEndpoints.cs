@@ -13,7 +13,7 @@ internal static class LibraryEndpoints
         app.MapGet("/new", (IWebHostEnvironment env) => WebHttp.Page(env, "new"));
     }
 
-    private static async Task<IResult> ListAsync(HttpContext http, SessionStore sessions, SseHub hub,
+    private static async Task<IResult> ListAsync(HttpContext http, SessionStore sessions, SseHub hub, ProgressTracker tracker,
         string? q, string? state, string? instrument, CancellationToken ct)
     {
         var tenant = http.Tenant();
@@ -33,14 +33,14 @@ internal static class LibraryEndpoints
         {
             var session = listed;
             var live = hub.IsActive(session.Session);
-            if (!live && session.State is not (JobState.Ready or JobState.Failed or JobState.Cancelled))
+            if (!live && !PipelineJob.IsTerminal(session.State))
             {
                 // The worker persists its terminal state before removing the live feed.
                 var latest = await sessions.LoadAsync(session.Session, ct);
                 if (latest is null)
                     continue;
                 session = latest;
-                live = hub.IsActive(session.Session);
+                live = await tracker.IsLiveAsync(session, ct);
             }
             totalCount++;
             if (live)

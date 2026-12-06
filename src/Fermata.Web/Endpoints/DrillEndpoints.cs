@@ -23,14 +23,14 @@ internal static class DrillEndpoints
     }
 
     private static async Task<IResult> UploadAsync(string id, string commentId, HttpContext http, SessionStore sessions,
-        IObjectStorage storage, PipelineSubmission pipeline, StateGate gate, IGeminiKeyResolver keys, CancellationToken ct)
+        IObjectStorage storage, PipelineSubmission pipeline, IStateGate gate, IGeminiKeyResolver keys, CancellationToken ct)
     {
         var tenant = http.Tenant();
         if (await keys.ResolveAsync(tenant.UserId, ct) is null)
             throw new WebError(402, "A Gemini key or sponsorship is required.");
         var form = await UploadForms.ReadAsync(http.Request, ct);
         var file = UploadForms.File(form, "file", "audio", "video");
-        using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
+        await using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
         var lesson = await LessonEndpoints.RequireAsync(sessions, tenant, id, SessionKind.Lesson, ct);
         var comments = await LessonEndpoints.ReadCommentsAsync(lesson, storage, ct);
         var comment = WebHttp.Found(comments?.Comments.FirstOrDefault(c => c.Id == commentId));
@@ -91,13 +91,13 @@ internal static class DrillEndpoints
         return await WebHttp.FileAsync(storage, drill.Artifacts.GetValueOrDefault(LessonArtifacts.Audio16), "audio/wav", ct);
     }
 
-    private static async Task<IResult> DeleteAsync(string id, HttpContext http, SessionStore sessions, SseHub hub,
-        StateGate gate, CancellationToken ct)
+    private static async Task<IResult> DeleteAsync(string id, HttpContext http, SessionStore sessions, ProgressTracker progress,
+        IStateGate gate, CancellationToken ct)
     {
         var tenant = http.Tenant();
-        using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
+        await using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
         var drill = await LessonEndpoints.RequireAsync(sessions, tenant, id, SessionKind.Drill, ct);
-        if (hub.IsActive(drill.Session))
+        if (await progress.IsBusyAsync([drill], ct))
             throw new WebError(409, "Wait for the drill to finish processing.");
         await sessions.DeleteAsync(drill.Session, ct);
         return Results.NoContent();

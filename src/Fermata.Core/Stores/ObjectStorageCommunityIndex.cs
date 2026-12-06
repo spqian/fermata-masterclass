@@ -22,11 +22,7 @@ public sealed class ObjectStorageCommunityIndex(IObjectStorage storage) : ICommu
     {
         var entries = await documents.ListAsync<SharedLessonIndexEntry>(StorageKeys.CommunityTokensPrefix,
             StoredDocuments.IsDirectJson, ct).ConfigureAwait(false);
-        return entries.Where(e => e.Visibility == LessonVisibility.Community
-            && (string.IsNullOrWhiteSpace(instrument) || string.Equals(e.Instrument, instrument, StringComparison.OrdinalIgnoreCase))
-            && (string.IsNullOrWhiteSpace(query) || e.PieceName.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || e.SummarySnippet.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || (e.Movement?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)))
+        return entries.Where(e => CommunityIndexFilter.Matches(e, instrument, query))
             .OrderByDescending(e => e.PublishedAt).ThenBy(e => e.ShareToken, StringComparer.Ordinal)
             .Take(Math.Clamp(limit, 1, 50)).ToArray();
     }

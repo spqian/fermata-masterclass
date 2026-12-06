@@ -17,13 +17,13 @@ public abstract class ObjectStorage : IObjectStorage
     public Task WriteBytesAsync(string key, ReadOnlyMemory<byte> data, CancellationToken ct = default) =>
         WriteGeneratedAsync(key, (stream, token) => stream.WriteAsync(data, token).AsTask(), ct);
 
-    public async Task<T?> ReadJsonAsync<T>(string key, CancellationToken ct = default)
+    public virtual async Task<T?> ReadJsonAsync<T>(string key, CancellationToken ct = default)
     {
         await using var source = await OpenReadAsync(key, ct).ConfigureAwait(false);
         return await JsonSerializer.DeserializeAsync<T>(source, FermataJson.Options, ct).ConfigureAwait(false);
     }
 
-    public Task WriteJsonAsync<T>(string key, T value, CancellationToken ct = default) =>
+    public virtual Task WriteJsonAsync<T>(string key, T value, CancellationToken ct = default) =>
         WriteGeneratedAsync(key, (stream, token) => JsonSerializer.SerializeAsync(stream, value, FermataJson.Options, token), ct);
 
     public async Task ReadToFileAsync(string key, string destinationPath, CancellationToken ct = default)
