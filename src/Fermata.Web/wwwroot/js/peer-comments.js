@@ -1,6 +1,6 @@
 import { byId, el, feedback } from "./ui.js";
 
-export function mountPeerComments(video, signedIn, seek) {
+export function mountPeerComments(video, signedIn, seek, updateCount) {
   const list = byId("peer-comment-list");
   const form = byId("peer-comment-form");
   const status = byId("peer-status");
@@ -9,6 +9,7 @@ export function mountPeerComments(video, signedIn, seek) {
   const submit = form.querySelector("button[type=submit]");
   const signIn = byId("peer-sign-in");
   let source, timestamp, latestLoad = 0;
+  let comments = [];
 
   function showSignIn() {
     signIn.hidden = signedIn;
@@ -34,7 +35,9 @@ export function mountPeerComments(video, signedIn, seek) {
     clear.hidden = value == null;
   }
 
-  function render(comments) {
+  function render(next) {
+    comments = next;
+    updateCount(comments.length);
     list.replaceChildren();
     if (!comments.length) list.textContent = "No peer critiques yet.";
     for (const comment of comments) {
@@ -60,7 +63,7 @@ export function mountPeerComments(video, signedIn, seek) {
           try {
             await active.deletePeerComment(id);
             if (source === active) {
-              item.remove();
+              render(comments.filter(comment => comment.comment_id !== id));
               await refresh();
             }
           } catch (error) {
@@ -106,8 +109,9 @@ export function mountPeerComments(video, signedIn, seek) {
     submit.disabled = true;
     feedback(status, "Posting critique…");
     try {
-      await active.addPeerComment({ body, timestamp_sec: timestamp, measure: Number.isNaN(measure) ? null : measure });
+      const posted = await active.addPeerComment({ body, timestamp_sec: timestamp, measure: Number.isNaN(measure) ? null : measure });
       if (source === active) {
+        if (!comments.some(comment => comment.comment_id === posted.comment_id)) render([...comments, posted]);
         form.reset();
         setTimestamp(null);
         await refresh();
@@ -126,11 +130,14 @@ export function mountPeerComments(video, signedIn, seek) {
       if (source === next) return;
       source = next;
       latestLoad++;
+      comments = [];
+      updateCount(0);
       list.replaceChildren();
       feedback(status, "");
       form.reset();
       setTimestamp(null);
       submit.disabled = false;
+      if (source) refresh();
     }
   };
 }

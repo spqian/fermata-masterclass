@@ -49,7 +49,10 @@
       <section class="panel active-comment" id="active-comment" aria-labelledby="active-comment-title">
         <div class="player-heading">
           <h2 id="active-comment-title">Teacher notes</h2>
-          <button id="drawer-toggle" class="secondary" type="button" aria-expanded="false" aria-controls="lesson-drawer">Open lesson drawer</button>
+          <div class="drawer-actions">
+            <button id="peer-comments-toggle" type="button" aria-expanded="false" aria-controls="peer-comments" hidden>Peer critiques</button>
+            <button id="drawer-toggle" class="secondary" type="button" aria-expanded="false" aria-controls="lesson-drawer">Open lesson drawer</button>
+          </div>
         </div>
         <div class="row"><h3 id="comment-summary" tabindex="-1"></h3><span id="comment-location" class="badge" hidden></span></div>
         <p id="comment-text" class="prose"></p>

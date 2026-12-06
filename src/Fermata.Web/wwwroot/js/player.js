@@ -374,15 +374,22 @@ async function mountChat(chat) {
   await listConversations().catch(error => feedback(chatStatus, error.message, true));
 }
 
-function mountDrawer(capabilities, refreshPeers) {
+function mountDrawer(capabilities, refreshPeers, desktopDrawer) {
   const drawer = byId("lesson-drawer");
   const toggle = byId("drawer-toggle");
+  const peerToggle = byId("peer-comments-toggle");
+  const peerPanel = byId("peer-comments");
   const peerTab = byId("peer-comments-tab");
   byId("chat-tab").hidden = !capabilities.canChat;
   const tabs = [...drawer.querySelectorAll('[role="tab"]')];
   let active = tabs[0];
+  let opener = toggle;
 
-  function activate(tab) {
+  function syncPeerExpanded() {
+    peerToggle.setAttribute("aria-expanded", !drawer.hidden && active === peerTab);
+  }
+
+  function activate(tab, refresh = true) {
     active = tab;
     for (const button of tabs) {
       const selected = button === tab;
@@ -390,22 +397,32 @@ function mountDrawer(capabilities, refreshPeers) {
       button.tabIndex = selected ? 0 : -1;
       byId(button.getAttribute("aria-controls")).hidden = !selected;
     }
-    if (tab === peerTab) refreshPeers();
+    syncPeerExpanded();
+    if (refresh && tab === peerTab) refreshPeers();
   }
 
-  function setOpen(open, returnFocus = true) {
+  function setOpen(open, moveFocus = true) {
     drawer.hidden = !open;
     byId("lesson-layout").classList.toggle("drawer-open", open);
     toggle.setAttribute("aria-expanded", open);
     toggle.textContent = open ? "Close lesson drawer" : "Open lesson drawer";
-    if (open) {
-      active.focus();
-      if (active === peerTab) refreshPeers();
-    }
-    else if (returnFocus) toggle.focus();
+    syncPeerExpanded();
+    if (moveFocus) (open ? active : opener.hidden ? toggle : opener).focus();
   }
 
-  toggle.onclick = () => setOpen(drawer.hidden);
+  toggle.onclick = () => {
+    const open = drawer.hidden;
+    opener = toggle;
+    setOpen(open);
+    if (open && active === peerTab) refreshPeers();
+  };
+  peerToggle.onclick = () => {
+    opener = peerToggle;
+    activate(peerTab);
+    setOpen(true, false);
+    const textarea = peerPanel.querySelector("form:not([hidden]) textarea");
+    (desktopDrawer.matches && textarea ? textarea : peerPanel).focus();
+  };
   byId("drawer-close").onclick = () => setOpen(false);
   drawer.addEventListener("keydown", event => {
     if (event.key === "Escape") {
@@ -428,14 +445,18 @@ function mountDrawer(capabilities, refreshPeers) {
   }
   return {
     syncPeerTab() {
-      peerTab.hidden = !capabilities.peerComments;
+      peerToggle.hidden = peerTab.hidden = !capabilities.peerComments;
       if (peerTab.hidden && active === peerTab) {
         activate(tabs[0]);
         if (drawer.contains(document.activeElement)) active.focus();
       }
     },
+    defaultToPeers() {
+      activate(peerTab, false);
+      if (desktopDrawer.matches) setOpen(true, false);
+    },
     closeMobile() {
-      if (!matchMedia("(min-width: 64rem)").matches) setOpen(false, false);
+      if (!desktopDrawer.matches) setOpen(false, false);
     }
   };
 }
@@ -495,20 +516,23 @@ export function mountLessonPlayer(source, { signedIn, onOwnerReady }) {
     const comments = result.comments.slice().sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
     showTakeaway(result);
     const playback = mountCommentPlayback(video, comments);
+    const desktopDrawer = matchMedia("(min-width: 64rem)");
+    const peerToggle = byId("peer-comments-toggle");
     let alignedTime;
     const peers = mountPeerComments(video, signedIn, (timestamp, measure) => {
       const time = timestamp ?? alignedTime?.(measure)
         ?? result.measure_timestamps?.find(bar => bar.measure === measure)?.start;
       if (!Number.isFinite(time)) return false;
       video.currentTime = time;
-      const compact = !matchMedia("(min-width: 64rem)").matches;
       drawer.closeMobile();
       const target = timestamp == null && !byId("score").hidden ? byId("score") : video;
       target.scrollIntoView({ block: "nearest" });
-      if (compact) video.focus({ preventScroll: true });
+      if (!desktopDrawer.matches) video.focus({ preventScroll: true });
       return true;
+    }, count => {
+      peerToggle.textContent = count ? `Peer critiques (${count})` : "Peer critiques";
     });
-    const drawer = mountDrawer(source.capabilities, peers.refresh);
+    const drawer = mountDrawer(source.capabilities, peers.refresh, desktopDrawer);
     function syncPeerTab() {
       peers.setSource(source.capabilities.peerComments
         ? source.capabilities.isOwner ? source.peerSource : source
@@ -525,6 +549,7 @@ export function mountLessonPlayer(source, { signedIn, onOwnerReady }) {
     video.src = source.videoUrl();
     if (onOwnerReady) onOwnerReady(session.sharing, syncPeerTab);
     else syncPeerTab();
+    if (source.capabilities.peerComments && !source.capabilities.isOwner) drawer.defaultToPeers();
     await Promise.all([
       session.has_score ? optionalEvidence(video, source).then(lookup => { alignedTime = lookup; }) : null,
       source.capabilities.canChat ? mountChat(source.chat) : null
