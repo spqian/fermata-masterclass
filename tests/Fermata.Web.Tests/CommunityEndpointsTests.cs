@@ -13,6 +13,47 @@ namespace Fermata.Web.Tests;
 public sealed class CommunityEndpointsTests
 {
     [Fact]
+    public async Task Community_page_is_public_but_feed_requires_sign_in()
+    {
+        await using var app = new FermataFactory();
+        using var client = app.CreateClient();
+        using var page = await client.GetAsync("/community");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("/js/community.js", await page.Content.ReadAsStringAsync());
+        using var feed = await client.GetAsync("/api/community");
+        Assert.Equal(HttpStatusCode.Unauthorized, feed.StatusCode);
+    }
+
+    [Fact]
+    public async Task Shared_page_reuses_the_owner_player_without_requiring_sign_in()
+    {
+        await using var app = new FermataFactory();
+        using var owner = await app.SignInAsync("owner", default);
+        using var anonymous = app.CreateClient();
+        var lesson = await SeedAsync(app);
+        var id = lesson.Session.SessionId;
+        var token = await PublishAsync(owner, $"/api/lessons/{id}/visibility", "unlisted");
+        using var shared = await anonymous.GetAsync($"/share/{token}");
+        Assert.Equal(HttpStatusCode.OK, shared.StatusCode);
+        Assert.Equal("text/html", shared.Content.Headers.ContentType?.MediaType);
+        var html = await shared.Content.ReadAsStringAsync();
+        Assert.Contains("id=\"lesson-drawer\"", html);
+        Assert.Equal(await owner.GetStringAsync($"/lessons/{id}/player"), html);
+    }
+
+    [Fact]
+    public async Task Community_feed_matches_lessons_with_only_an_instrument_profile()
+    {
+        await using var app = new FermataFactory();
+        using var owner = await app.SignInAsync("owner", default);
+        var lesson = await SeedAsync(app, instrument: null);
+        await PublishAsync(owner, $"/api/lessons/{lesson.Session.SessionId}/visibility", "community");
+        var feed = await GetJsonAsync(owner, "/api/community?instrument=violin", default);
+        Assert.Equal("violin", Assert.Single(feed.EnumerateArray()).GetProperty("instrument").GetString());
+    }
+
+    [Fact]
     public async Task Publishing_preserves_token_and_private_revokes_every_public_route()
     {
         await using var app = new FermataFactory();
@@ -103,7 +144,17 @@ public sealed class CommunityEndpointsTests
         Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
         var comment = await posted.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("viewer", comment.GetProperty("author_display_name").GetString());
+        Assert.True(comment.GetProperty("can_delete").GetBoolean());
         var id = comment.GetProperty("comment_id").GetString();
+        using var anonymous = app.CreateClient();
+        foreach (var client in new[] { owner, viewer, stranger, anonymous })
+        {
+            var peers = await GetJsonAsync(client, $"{share}/peer-comments", default);
+            var peer = Assert.Single(peers.EnumerateArray());
+            Assert.Equal(client == owner || client == viewer,
+                peer.TryGetProperty("can_delete", out var canDelete) && canDelete.GetBoolean());
+            Assert.False(peer.TryGetProperty("author_user_id", out _));
+        }
         Assert.Equal(1, (await GetJsonAsync(owner, share, default)).GetProperty("peer_comment_count").GetInt32());
         using var forbidden = await stranger.DeleteAsync($"{share}/peer-comments/{id}");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
@@ -218,14 +269,15 @@ public sealed class CommunityEndpointsTests
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("share_token").GetString()!;
     }
 
-    private static async Task<SessionManifest> SeedAsync(FermataFactory app, bool hasScore = false, JobState state = JobState.Ready)
+    private static async Task<SessionManifest> SeedAsync(FermataFactory app, bool hasScore = false, JobState state = JobState.Ready,
+        string? instrument = "Violin")
     {
         var sessions = app.Services.GetRequiredService<SessionStore>();
         var pieces = app.Services.GetRequiredService<MasterclassStore>();
         var storage = app.Services.GetRequiredService<IObjectStorage>();
         var tenant = new TenantContext("owner", "owner");
         var piece = await pieces.CreateAsync(tenant, "Prelude");
-        await pieces.SaveAsync(piece with { Instrument = "Violin" });
+        await pieces.SaveAsync(piece with { Instrument = instrument });
         var session = await sessions.CreateAsync(tenant);
         var artifacts = new Dictionary<string, string>();
         async Task ArtifactAsync<T>(string relative, T document)
@@ -260,6 +312,7 @@ public sealed class CommunityEndpointsTests
         session = session with
         {
             State = state, HasScore = hasScore, MasterclassId = piece.Masterclass.MasterclassId, Artifacts = artifacts,
+            InstrumentProfile = "violin",
             Metadata = new Dictionary<string, JsonElement> { ["secret"] = secret },
             LlmUsage = [new() { Provider = "private-api-key", Model = "model" }],
             Errors = [new() { Stage = "private", Message = "private-chat" }]

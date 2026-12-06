@@ -1,4 +1,5 @@
 import { byId, el, feedback, mountPipelineProgress } from "./common.js";
+import { mountPeerComments } from "./peer-comments.js";
 
 function showTakeaway(result) {
   const takeaway = byId("takeaway");
@@ -268,6 +269,7 @@ function followScore(video, source, map, prep) {
   video.addEventListener("seeking", update);
   video.addEventListener("timeupdate", update);
   update();
+  return number => bars.find(bar => bar.measure === number)?.start_sec;
 }
 
 function showTuning(video, data) {
@@ -290,8 +292,9 @@ function showTuning(video, data) {
 
 async function optionalEvidence(video, source) {
   const { map, prep, tuning } = await source.loadOptionalEvidence();
-  if (map && prep) followScore(video, source, map, prep);
+  const alignedTime = map && prep ? followScore(video, source, map, prep) : undefined;
   if (tuning) showTuning(video, tuning);
+  return alignedTime;
 }
 
 async function mountChat(chat) {
@@ -371,14 +374,22 @@ async function mountChat(chat) {
   await listConversations().catch(error => feedback(chatStatus, error.message, true));
 }
 
-function mountDrawer(capabilities) {
+function mountDrawer(capabilities, refreshPeers, desktopDrawer) {
   const drawer = byId("lesson-drawer");
   const toggle = byId("drawer-toggle");
+  const peerToggle = byId("peer-comments-toggle");
+  const peerPanel = byId("peer-comments");
+  const peerTab = byId("peer-comments-tab");
   byId("chat-tab").hidden = !capabilities.canChat;
-  const tabs = [...drawer.querySelectorAll('[role="tab"]:not([hidden])')];
+  const tabs = [...drawer.querySelectorAll('[role="tab"]')];
   let active = tabs[0];
+  let opener = toggle;
 
-  function activate(tab) {
+  function syncPeerExpanded() {
+    peerToggle.setAttribute("aria-expanded", !drawer.hidden && active === peerTab);
+  }
+
+  function activate(tab, refresh = true) {
     active = tab;
     for (const button of tabs) {
       const selected = button === tab;
@@ -386,18 +397,32 @@ function mountDrawer(capabilities) {
       button.tabIndex = selected ? 0 : -1;
       byId(button.getAttribute("aria-controls")).hidden = !selected;
     }
+    syncPeerExpanded();
+    if (refresh && tab === peerTab) refreshPeers();
   }
 
-  function setOpen(open, returnFocus = true) {
+  function setOpen(open, moveFocus = true) {
     drawer.hidden = !open;
     byId("lesson-layout").classList.toggle("drawer-open", open);
     toggle.setAttribute("aria-expanded", open);
     toggle.textContent = open ? "Close lesson drawer" : "Open lesson drawer";
-    if (open) active.focus();
-    else if (returnFocus) toggle.focus();
+    syncPeerExpanded();
+    if (moveFocus) (open ? active : opener.hidden ? toggle : opener).focus();
   }
 
-  toggle.onclick = () => setOpen(drawer.hidden);
+  toggle.onclick = () => {
+    const open = drawer.hidden;
+    opener = toggle;
+    setOpen(open);
+    if (open && active === peerTab) refreshPeers();
+  };
+  peerToggle.onclick = () => {
+    opener = peerToggle;
+    activate(peerTab);
+    setOpen(true, false);
+    const textarea = peerPanel.querySelector("form:not([hidden]) textarea");
+    (desktopDrawer.matches && textarea ? textarea : peerPanel).focus();
+  };
   byId("drawer-close").onclick = () => setOpen(false);
   drawer.addEventListener("keydown", event => {
     if (event.key === "Escape") {
@@ -405,23 +430,38 @@ function mountDrawer(capabilities) {
       setOpen(false);
     }
   });
-  for (const [index, tab] of tabs.entries()) {
+  for (const tab of tabs) {
     tab.onclick = () => activate(tab);
     tab.onkeydown = event => {
-      const target = { ArrowLeft: (index + tabs.length - 1) % tabs.length,
-        ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+      const visible = tabs.filter(button => !button.hidden);
+      const index = visible.indexOf(tab);
+      const target = { ArrowLeft: (index + visible.length - 1) % visible.length,
+        ArrowRight: (index + 1) % visible.length, Home: 0, End: visible.length - 1 }[event.key];
       if (!Number.isInteger(target)) return;
       event.preventDefault();
-      activate(tabs[target]);
-      tabs[target].focus();
+      activate(visible[target]);
+      visible[target].focus();
     };
   }
-  return () => {
-    if (!matchMedia("(min-width: 64rem)").matches) setOpen(false, false);
+  return {
+    syncPeerTab() {
+      peerToggle.hidden = peerTab.hidden = !capabilities.peerComments;
+      if (peerTab.hidden && active === peerTab) {
+        activate(tabs[0]);
+        if (drawer.contains(document.activeElement)) active.focus();
+      }
+    },
+    defaultToPeers() {
+      activate(peerTab, false);
+      if (desktopDrawer.matches) setOpen(true, false);
+    },
+    closeMobile() {
+      if (!desktopDrawer.matches) setOpen(false, false);
+    }
   };
 }
 
-export function mountLessonPlayer(source) {
+export function mountLessonPlayer(source, { signedIn, onOwnerReady }) {
   const video = byId("video");
   const status = byId("status");
   const reportError = error => feedback(status, error.message, true);
@@ -461,6 +501,12 @@ export function mountLessonPlayer(source) {
     const mode = byId("mode");
     mode.hidden = false;
     mode.textContent = session.has_score ? "Score-grounded take" : "Quick Take · no score or measured intonation";
+    if (!source.capabilities.isOwner) {
+      byId("shared-badge").hidden = false;
+      const owner = byId("shared-owner");
+      owner.textContent = `Shared by ${session.owner_display_name}`;
+      owner.hidden = false;
+    }
     if (session.state !== "ready") {
       if (source.capabilities.isOwner) watchSession(session);
       else feedback(status, "This lesson is not ready to play.");
@@ -470,17 +516,42 @@ export function mountLessonPlayer(source) {
     const comments = result.comments.slice().sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
     showTakeaway(result);
     const playback = mountCommentPlayback(video, comments);
-    const closeMobileDrawer = mountDrawer(source.capabilities);
+    const desktopDrawer = matchMedia("(min-width: 64rem)");
+    const peerToggle = byId("peer-comments-toggle");
+    let alignedTime;
+    const peers = mountPeerComments(video, signedIn, (timestamp, measure) => {
+      const time = timestamp ?? alignedTime?.(measure)
+        ?? result.measure_timestamps?.find(bar => bar.measure === measure)?.start;
+      if (!Number.isFinite(time)) return false;
+      video.currentTime = time;
+      drawer.closeMobile();
+      const target = timestamp == null && !byId("score").hidden ? byId("score") : video;
+      target.scrollIntoView({ block: "nearest" });
+      if (!desktopDrawer.matches) video.focus({ preventScroll: true });
+      return true;
+    }, count => {
+      peerToggle.textContent = count ? `Peer critiques (${count})` : "Peer critiques";
+    });
+    const drawer = mountDrawer(source.capabilities, peers.refresh, desktopDrawer);
+    function syncPeerTab() {
+      peers.setSource(source.capabilities.peerComments
+        ? source.capabilities.isOwner ? source.peerSource : source
+        : null);
+      drawer.syncPeerTab();
+    }
     showComments(source, video, comments, playback.select, () => {
-      closeMobileDrawer();
+      drawer.closeMobile();
       playback.reveal();
     });
     feedback(status, "");
     byId("progress").hidden = true;
     byId("lesson").hidden = false;
     video.src = source.videoUrl();
+    if (onOwnerReady) onOwnerReady(session.sharing, syncPeerTab);
+    else syncPeerTab();
+    if (source.capabilities.peerComments && !source.capabilities.isOwner) drawer.defaultToPeers();
     await Promise.all([
-      session.has_score ? optionalEvidence(video, source) : null,
+      session.has_score ? optionalEvidence(video, source).then(lookup => { alignedTime = lookup; }) : null,
       source.capabilities.canChat ? mountChat(source.chat) : null
     ]);
   }

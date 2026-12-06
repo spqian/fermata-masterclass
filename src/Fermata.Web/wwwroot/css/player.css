@@ -3,12 +3,12 @@
     env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-.lesson-page button, .lesson-player select, .lesson-player input[type="file"] {
+.lesson-page :is(button, select, input), .lesson-share summary {
   min-inline-size: 44px;
   min-block-size: 44px;
 }
 
-.lesson-page > header nav a {
+.lesson-page > header nav a, #peer-sign-in a {
   display: inline-flex;
   align-items: center;
   min-inline-size: 44px;
@@ -16,6 +16,14 @@
 }
 
 .lesson-player { padding-block-start: 0; }
+.lesson-header { align-items: start; }
+.lesson-header > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.lesson-share { inline-size: min(100%, 25rem); padding-block: .35rem; }
+.lesson-share summary { align-content: center; cursor: pointer; color: var(--gold); }
+.lesson-share label { margin-block: .5rem; }
+#status:empty, #share-status:empty, #peer-status:empty { display: none; }
+.peer-comment + .peer-comment { margin-block-start: .75rem; }
+.peer-comment { overflow-wrap: anywhere; }
 .lesson-layout, .lesson-stage { display: grid; gap: 1rem; align-items: start; }
 .takeaway-brief { margin-block-end: 1rem; padding-block: .35rem; }
 .takeaway-brief summary {
@@ -94,6 +102,7 @@
 
 .player-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
 .player-heading h2, .active-comment h3 { margin: 0; }
+.drawer-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .active-comment .row { margin-block-start: .65rem; }
 .active-comment { touch-action: pan-y pinch-zoom; scroll-margin-block-start: calc(36vh + 5rem); }
 #comment-navigation { touch-action: manipulation; }

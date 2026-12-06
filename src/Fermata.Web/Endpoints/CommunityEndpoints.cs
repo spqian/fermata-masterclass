@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Fermata.Core.Abstractions;
 using Fermata.Core.Models;
 using Fermata.Core.Stores;
+using Fermata.Web.Auth;
 using Fermata.Web.Pipeline;
 
 namespace Fermata.Web.Endpoints;
@@ -26,7 +27,8 @@ public sealed record PublicLessonCommentsView(string Summary, PublicLessonTakeaw
     IReadOnlyList<MeasureTimestamp> MeasureTimestamps, IReadOnlyList<PublicTeacherComment> Comments);
 
 public sealed record PublicPeerComment(string CommentId, string AuthorDisplayName, double? TimestampSec,
-    int? Measure, string Body, DateTimeOffset CreatedAt);
+    int? Measure, string Body, DateTimeOffset CreatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanDelete);
 
 public sealed record PublicScoreSystem(int? Page, int? SystemIndex, int? System, int? SystemOnPage,
     int FirstMeasure, int LastMeasure, BoundingBox? Bbox, IReadOnlyList<ScorePrepBar> Bars);
@@ -109,7 +111,8 @@ internal static class CommunityEndpoints
                 ShareToken = token!, TenantId = tenant.TenantId, OwnerUserId = tenant.UserId,
                 OwnerDisplayName = (await profiles.LoadAsync(tenant.UserId, ct))?.DisplayName ?? tenant.UserId,
                 SessionId = id, PieceName = piece?.PieceName ?? lesson.Repertoire ?? "",
-                Movement = piece?.Movement ?? lesson.Movement, Instrument = piece?.Instrument ?? lesson.Instrument,
+                Movement = piece?.Movement ?? lesson.Movement,
+                Instrument = piece?.Instrument ?? lesson.Instrument ?? lesson.InstrumentProfile ?? piece?.InstrumentProfile,
                 HasScore = lesson.HasScore, Visibility = visibility, SummarySnippet = summary[..Math.Min(summary.Length, 300)],
                 PublishedAt = next.PublishedAt!.Value, PeerCommentCount = (await peers.ListAsync(token!, ct)).Count
             }, ct);
@@ -240,14 +243,18 @@ internal static class CommunityEndpoints
             ? ReferenceScore.Key(piece, ReferenceScore.Page(page)) : null, "image/png", ct);
     }
 
-    private static PublicPeerComment PeerView(PeerComment c) =>
-        new(c.CommentId, c.AuthorDisplayName, c.TimestampSec, c.Measure, c.Body, c.CreatedAt);
+    private static bool CanDelete(PeerComment comment, SharedLesson lesson, string? userId) =>
+        userId == comment.AuthorUserId || userId == lesson.Entry.OwnerUserId;
 
-    private static async Task<IResult> PeerCommentsAsync(string token, ICommunityIndex index, SessionStore sessions,
-        MasterclassStore pieces, PeerCommentStore peers, CancellationToken ct)
+    private static PublicPeerComment PeerView(PeerComment c, bool canDelete) =>
+        new(c.CommentId, c.AuthorDisplayName, c.TimestampSec, c.Measure, c.Body, c.CreatedAt, canDelete);
+
+    private static async Task<IResult> PeerCommentsAsync(string token, HttpContext http, TenantContextResolver identity,
+        ICommunityIndex index, SessionStore sessions, MasterclassStore pieces, PeerCommentStore peers, CancellationToken ct)
     {
-        _ = await RequireSharedAsync(token, index, sessions, pieces, ct);
-        return Results.Ok((await peers.ListAsync(token, ct)).Select(PeerView).ToArray());
+        var shared = await RequireSharedAsync(token, index, sessions, pieces, ct);
+        var userId = identity.TryResolve(http)?.UserId;
+        return Results.Ok((await peers.ListAsync(token, ct)).Select(c => PeerView(c, CanDelete(c, shared, userId))).ToArray());
     }
 
     private static async Task<IResult> AddPeerCommentAsync(string token, PeerCommentRequest request, HttpContext http,
@@ -268,7 +275,7 @@ internal static class CommunityEndpoints
         };
         await peers.SaveAsync(comment, ct);
         await index.UpsertAsync(shared.Entry with { PeerCommentCount = (await peers.ListAsync(token, ct)).Count }, ct);
-        return Results.Created($"/api/share/{token}/peer-comments/{comment.CommentId}", PeerView(comment));
+        return Results.Created($"/api/share/{token}/peer-comments/{comment.CommentId}", PeerView(comment, true));
     }
 
     private static async Task<IResult> DeletePeerCommentAsync(string token, string commentId, HttpContext http,
@@ -279,7 +286,7 @@ internal static class CommunityEndpoints
         using var lease = await gate.EnterAsync(MutationGate, ct);
         var shared = await RequireSharedAsync(token, index, sessions, pieces, ct);
         var comment = WebHttp.Found(await peers.LoadAsync(token, commentId, ct));
-        if (tenant.UserId != comment.AuthorUserId && tenant.UserId != shared.Entry.OwnerUserId)
+        if (!CanDelete(comment, shared, tenant.UserId))
             throw new WebError(403, "Only the author or lesson owner can delete this comment.");
         await peers.DeleteAsync(token, commentId, ct);
         await index.UpsertAsync(shared.Entry with { PeerCommentCount = (await peers.ListAsync(token, ct)).Count }, ct);

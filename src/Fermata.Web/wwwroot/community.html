@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Community · Fermata</title>
+  <link rel="stylesheet" href="/css/fermata.css?v=2">
+  <link rel="stylesheet" href="/css/community.css">
+</head>
+<body class="community-page">
+<header><a class="brand" href="/">Fermata</a><nav aria-label="Main"><a href="/">Library</a><a href="/new">New lesson</a><a href="/community" aria-current="page">Community</a><a href="/settings">Settings</a><span id="identity" class="row"></span></nav></header>
+<main class="stack">
+  <div><h1>Community</h1><p class="muted">Watch shared lessons and leave constructive feedback for fellow musicians.</p></div>
+  <form class="panel fields" id="filters" role="search" aria-label="Filter shared lessons" hidden>
+    <label>Search lessons <input name="q" type="search" placeholder="Piece, movement, or takeaway"></label>
+    <label>Instrument <select name="instrument">
+      <option value="">All instruments</option><option value="piano">Piano / keyboard</option>
+      <option value="violin">Violin</option><option value="viola">Viola</option><option value="cello">Cello</option>
+      <option value="double_bass">Double bass</option><option value="winds">Wind</option>
+      <option value="voice">Voice</option><option value="generic">Other</option>
+    </select></label>
+  </form>
+  <p id="status" role="status">Loading shared lessons…</p>
+  <section id="lessons" class="community-grid" aria-label="Shared lessons" hidden></section>
+</main>
+<script type="module" src="/js/community.js"></script>
+</body>
+</html>

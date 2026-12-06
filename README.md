@@ -22,6 +22,8 @@ For a take with a score, use **From bar** and **To bar** to narrow alignment to 
 
 ## Safe sharing and community
 
+On a ready lesson, use **Share / Visibility** to keep it private, copy an unlisted link, or publish it to **Community** (`/community`). The share link opens the same player at `/share/{token}` without owner tools. Anyone with the link can watch and read critiques; sign in to browse the feed or post a critique. Owners can join the discussion in the lesson drawer's **Community** tab.
+
 Lessons remain private by default. Owners can `PUT /api/lessons/{id}/visibility` with `{"visibility":"unlisted"}` or `{"visibility":"community"}` once a lesson is ready. The response supplies a token and relative share URL. Switching between shared modes preserves the token; setting `private` immediately revokes public access.
 
 Signed-in users can browse `GET /api/community` with optional `instrument`, `q`, and `limit` (1..50). Token holders can read `/api/share/{token}` and its `/comments`, `/video`, `/peer-comments`, and score/evidence routes. Responses project only lesson content, never private manifests, model usage, tool calls, keys, or chats. Signed-in users can post a peer comment with `body` (1..2000 characters), optional `timestamp_sec` (non-negative), and optional `measure` (positive). Only the comment author or lesson owner can delete it.

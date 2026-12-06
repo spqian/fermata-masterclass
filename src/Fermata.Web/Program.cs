@@ -24,6 +24,8 @@ app.MapCommunity();
 app.MapLessonChat();
 app.MapDrills();
 app.MapGet("/", (IWebHostEnvironment env) => WebHttp.Page(env, "index"));
+app.MapGet("/community", (IWebHostEnvironment env) => WebHttp.Page(env, "community"));
+app.MapGet("/share/{token}", (IWebHostEnvironment env) => WebHttp.Page(env, "player"));
 app.MapGet("/settings", (IWebHostEnvironment env) => WebHttp.Page(env, "settings"));
 app.MapGet("/redeem", (IWebHostEnvironment env) => WebHttp.Page(env, "redeem"));
 await app.RunAsync();
