@@ -6,6 +6,9 @@ namespace Fermata.Web.Auth;
 public sealed record AuthOptions(byte[] Secret, bool Development, bool AllowIdentityFallback,
     string? ClientId, string? ClientSecret, string? CallbackUrl)
 {
+    internal Uri? CallbackUri => Uri.TryCreate(CallbackUrl, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri : null;
+
     internal static AuthOptions Create(IConfiguration config, IWebHostEnvironment env)
     {
         var development = env.IsDevelopment();

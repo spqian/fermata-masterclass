@@ -30,6 +30,11 @@ internal static class AuthEndpoints
     private static async Task<IResult> CallbackAsync(HttpContext http, GoogleOAuthClient google,
         SessionCookieService cookies, UserProfileStore profiles, IStateGate gate, string? code, string? state, CancellationToken ct)
     {
+        if (google.HasExpiredFlow(http) && cookies.GetUser(http) is not null)
+        {
+            google.DropFlow(http);
+            return Results.Redirect("/");
+        }
         var (identity, returnTo) = await google.ExchangeAsync(http, code, state, ct);
         var id = TenantContextResolver.Normalize(identity.Sub);
         await using var lease = await gate.EnterAsync($"profile:{id}", ct);
