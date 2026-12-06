@@ -58,5 +58,24 @@ public sealed class CommunityStoreTests : IDisposable
         Assert.NotNull(await peers.LoadAsync("other", "one"));
     }
 
+    [Theory]
+    [InlineData("PRELUDE")]
+    [InlineData("ALLEGRO")]
+    [InlineData("VIOL")]
+    [InlineData("OWNER")]
+    [InlineData("PULSE")]
+    public async Task Index_searches_all_community_fields_case_insensitively(string query)
+    {
+        var index = new ObjectStorageCommunityIndex(workspace.Storage);
+        var entry = new SharedLessonIndexEntry
+        {
+            ShareToken = "share", TenantId = "tenant", OwnerUserId = "owner", OwnerDisplayName = "Owner",
+            SessionId = "lesson", PieceName = "Prelude", Movement = "Allegro", Instrument = "Violin",
+            Visibility = LessonVisibility.Community, SummarySnippet = "Steady pulse", PublishedAt = DateTimeOffset.UtcNow
+        };
+        await index.UpsertAsync(entry);
+        Assert.Equal(entry, Assert.Single(await index.ListCommunityAsync("violin", query)));
+    }
+
     public void Dispose() => workspace.Dispose();
 }

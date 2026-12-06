@@ -30,7 +30,20 @@ internal static class WebServices
         services.AddSingleton<IFfmpegRunner>(sp => CreateFfmpegRunner(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton<SessionStore>().AddSingleton<MasterclassStore>().AddSingleton<ChatStore>();
         services.AddSingleton<UserProfileStore>().AddSingleton<SponsorshipStore>();
-        services.AddSingleton<ICommunityIndex, ObjectStorageCommunityIndex>().AddSingleton<PeerCommentStore>();
+        services.AddSingleton<ICommunityIndex>(sp =>
+        {
+            var configuration = sp.GetRequiredService<IConfiguration>();
+            return (configuration["MASTERCLASS_COMMUNITY_INDEX_BACKEND"] ?? "object").ToLowerInvariant() switch
+            {
+                "object" => new ObjectStorageCommunityIndex(sp.GetRequiredService<IObjectStorage>()),
+                "table" => new AzureTableCommunityIndex(new Uri(
+                    !string.IsNullOrWhiteSpace(configuration["MASTERCLASS_TABLE_STORAGE_URL"])
+                        ? configuration["MASTERCLASS_TABLE_STORAGE_URL"]!
+                        : throw new InvalidOperationException("Configure MASTERCLASS_TABLE_STORAGE_URL.")),
+                    configuration["MASTERCLASS_COMMUNITY_TABLE_NAME"] ?? "communityindex"),
+                _ => throw new InvalidOperationException("Unknown MASTERCLASS_COMMUNITY_INDEX_BACKEND.")
+            };
+        }).AddSingleton<PeerCommentStore>();
         services.AddFermataScore().AddFermataAudio().AddFermataAgent();
         services.ConfigureHttpJsonOptions(o =>
         {
