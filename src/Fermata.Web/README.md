@@ -21,10 +21,19 @@ and controls both fallback identity inputs.
 Storage defaults to local (`MASTERCLASS_LOCAL_ADLS_ROOT=local_adls`). For ADLS,
 set `MASTERCLASS_STORAGE_BACKEND=adls`, `MASTERCLASS_ADLS_ACCOUNT_URL`, and
 `MASTERCLASS_ADLS_FILE_SYSTEM`; the service identity needs read/write/delete
-permissions there. Run a single application instance: the bounded job queue,
-live SSE, and sponsorship write serialization are process-local. If a
-restart interrupts a take, reopen the interrupted lesson from the library and
-use **Run again**. The home page lists your lessons; use **New lesson** (`/new`)
+permissions there. The default job queue and mutation locks are process-local.
+For multiple replicas, use shared ADLS storage and set
+`MASTERCLASS_STATE_GATE_BACKEND=blob` and `MASTERCLASS_JOB_QUEUE_BACKEND=queue`.
+The app uses `DefaultAzureCredential`; grant the service identity Blob and
+Queue data contributor permissions for the `locks` container and the
+`MASTERCLASS_JOB_QUEUE_NAME` queue (default `pipeline-jobs`), including creation
+if they are not provisioned in advance. Both service URLs are derived from the
+ADLS account by default; override with `MASTERCLASS_BLOB_STORAGE_URL` and
+`MASTERCLASS_QUEUE_STORAGE_URL`. Keep these settings identical on every replica.
+Azure Queue can redeliver interrupted jobs; the worker restarts the pipeline for
+the same run. Keep the queue contents through deployments. With the default
+memory queue, use **Run again** to restart an interrupted lesson.
+The home page lists your lessons; use **New lesson** (`/new`)
 to upload a take. After the upload finishes, processing continues even if you
 leave the player. The library refreshes while lessons are processing.
 The lesson library API (`/api/lessons`) includes each lesson's visibility and

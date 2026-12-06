@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using Azure.Identity;
+using Azure.Storage.Blobs;
+using Azure.Storage.Queues;
 using Fermata.Agent;
 using Fermata.Agent.Gemini;
 using Fermata.Audio;
@@ -59,6 +62,21 @@ internal static class WebServices
         services.Configure<AudioOptions>(o => o.ModelsDirectory = config["FERMATA_MODELS_DIR"] ?? o.ModelsDirectory);
         services.AddSingleton(AuthOptions.Create(config, builder.Environment));
         AddWebServices(services);
+        services.AddSingleton<IPipelineJobQueue>(sp =>
+        {
+            var config = sp.GetRequiredService<IConfiguration>();
+            return (config["MASTERCLASS_JOB_QUEUE_BACKEND"] ?? "memory").Trim().ToLowerInvariant() switch
+            {
+                "memory" => new ChannelPipelineJobQueue(),
+                "queue" => new AzureStoragePipelineJobQueue(
+                    new QueueServiceClient(StorageUrl(config, "MASTERCLASS_QUEUE_STORAGE_URL", "queue"),
+                        new DefaultAzureCredential(), new QueueClientOptions { MessageEncoding = QueueMessageEncoding.Base64 })
+                        .GetQueueClient(NonEmpty(config["MASTERCLASS_JOB_QUEUE_NAME"]) ?? "pipeline-jobs"),
+                    sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<AzureStoragePipelineJobQueue>>()),
+                _ => throw new InvalidOperationException("Unknown MASTERCLASS_JOB_QUEUE_BACKEND.")
+            };
+        });
+        services.AddSingleton<ProgressTracker>();
         services.AddLessonPipeline();
     }
 
@@ -83,7 +101,19 @@ internal static class WebServices
     {
         services.AddSingleton<SessionCookieService>().AddSingleton<TenantContextResolver>();
         services.AddHttpClient<GoogleOAuthClient>();
-        services.AddSingleton<StateGate>().AddSingleton<SponsorshipService>();
+        services.AddSingleton<IStateGate>(sp =>
+        {
+            var config = sp.GetRequiredService<IConfiguration>();
+            return (config["MASTERCLASS_STATE_GATE_BACKEND"] ?? "memory").Trim().ToLowerInvariant() switch
+            {
+                "memory" => new StateGate(),
+                "blob" => new BlobLeaseStateGate(
+                    new BlobServiceClient(StorageUrl(config, "MASTERCLASS_BLOB_STORAGE_URL", "blob"),
+                        new DefaultAzureCredential()).GetBlobContainerClient("locks"),
+                    sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<BlobLeaseStateGate>>()),
+                _ => throw new InvalidOperationException("Unknown MASTERCLASS_STATE_GATE_BACKEND.")
+            };
+        }).AddSingleton<SponsorshipService>();
         services.AddSingleton<UserGeminiKey>().AddSingleton<SponsoredGeminiKey>().AddSingleton<DefaultGeminiKey>();
         services.AddSingleton<IGeminiKeyResolver, GeminiKeyResolver>();
         services.AddScoped<ModelPreference>().AddScoped<IOptions<GeminiOptions>, UserGeminiOptions>();
@@ -110,4 +140,12 @@ internal static class WebServices
 
     private static string Required(IConfiguration config, string key) =>
         config[key] ?? throw new InvalidOperationException($"Configure {key}.");
+
+    private static Uri StorageUrl(IConfiguration config, string key, string service)
+    {
+        if (NonEmpty(config[key]) is { } url)
+            return new Uri(url);
+        var adls = new Uri(Required(config, "MASTERCLASS_ADLS_ACCOUNT_URL"));
+        return new Uri($"https://{adls.Host.Split('.')[0]}.{service}.core.windows.net");
+    }
 }

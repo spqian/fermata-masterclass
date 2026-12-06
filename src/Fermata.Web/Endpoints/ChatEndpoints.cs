@@ -18,7 +18,7 @@ internal static class ChatEndpoints
     }
 
     private static async Task<IResult> SendAsync(string id, HttpContext http, ChatRequest body, SessionStore sessions,
-        MasterclassStore pieces, IChatService chat, IGeminiKeyResolver keys, ModelPreference model, StateGate gate, CancellationToken ct)
+        MasterclassStore pieces, IChatService chat, IGeminiKeyResolver keys, ModelPreference model, IStateGate gate, CancellationToken ct)
     {
         var tenant = http.Tenant();
         var lesson = await LessonEndpoints.RequireAsync(sessions, tenant, id, SessionKind.Lesson, ct);
@@ -29,7 +29,7 @@ internal static class ChatEndpoints
             throw new WebError(400, "Enter a message of up to 16,000 UTF-8 bytes.");
         var conversation = ConversationId(body.ConversationId);
         var key = await keys.ResolveForChatAsync(tenant.UserId, ct) ?? throw new WebError(402, "A Gemini key or sponsorship is required.");
-        using var lease = await gate.EnterAsync(ChatLock(lesson, conversation), ct);
+        await using var lease = await gate.EnterAsync(ChatLock(lesson, conversation), ct);
         await model.LoadAsync(tenant.UserId, ct);
         var piece = await LessonEndpoints.PieceAsync(pieces, tenant, lesson, ct);
         var events = chat.SendMessageAsync(lesson, piece, conversation, message, key, ct);
@@ -83,12 +83,12 @@ internal static class ChatEndpoints
         return Results.Ok(WebHttp.Found(await chat.LoadAsync(lesson.Session, ConversationId(convId), ct)));
     }
 
-    private static async Task<IResult> DeleteAsync(string id, string convId, HttpContext http, SessionStore sessions, ChatStore chat, StateGate gate,
+    private static async Task<IResult> DeleteAsync(string id, string convId, HttpContext http, SessionStore sessions, ChatStore chat, IStateGate gate,
         CancellationToken ct)
     {
         var lesson = await LessonEndpoints.RequireAsync(sessions, http.Tenant(), id, SessionKind.Lesson, ct);
         var conversation = ConversationId(convId);
-        using var lease = await gate.EnterAsync(ChatLock(lesson, conversation), ct);
+        await using var lease = await gate.EnterAsync(ChatLock(lesson, conversation), ct);
         await chat.DeleteAsync(lesson.Session, conversation, ct);
         return Results.NoContent();
     }

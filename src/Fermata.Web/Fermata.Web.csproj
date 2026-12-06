@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
+    <PackageReference Include="Azure.Storage.Queues" Version="12.27.0" />
+    <InternalsVisibleTo Include="Fermata.Web.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Fermata.Core\Fermata.Core.csproj" />
     <ProjectReference Include="..\Fermata.Score\Fermata.Score.csproj" />
     <ProjectReference Include="..\Fermata.Audio\Fermata.Audio.csproj" />

@@ -43,14 +43,14 @@ internal static class LessonEndpoints
     }
 
     private static async Task<IResult> DeleteAsync(string id, HttpContext http, SessionStore sessions, MasterclassStore pieces,
-        StateGate gate, SseHub hub, CancellationToken ct)
+        IStateGate gate, ProgressTracker progress, CancellationToken ct)
     {
         var tenant = http.Tenant();
-        using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
+        await using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
         var session = await RequireAsync(sessions, tenant, id, SessionKind.Lesson, ct);
         var drills = (await sessions.ListAsync(tenant, ct)).Where(s => s.Kind == SessionKind.Drill
             && s.Text("parent_session_id") == session.Session.SessionId).ToArray();
-        if (hub.IsActive(session.Session) || drills.Any(s => hub.IsActive(s.Session)))
+        if (await progress.IsBusyAsync([session, .. drills], ct))
             throw new WebError(409, "Wait for processing to finish before deleting this lesson.");
         var deleted = await sessions.DeleteAsync(session.Session, ct);
         foreach (var drill in drills)
@@ -96,13 +96,13 @@ internal static class LessonEndpoints
         });
 
     private static async Task<IResult> RerunAsync(string id, HttpContext http, SessionStore sessions, PipelineSubmission pipeline,
-        StateGate gate, IGeminiKeyResolver keys, CancellationToken ct)
+        IStateGate gate, IGeminiKeyResolver keys, CancellationToken ct)
     {
         var tenant = http.Tenant();
         if (await keys.ResolveAsync(tenant.UserId, ct) is null)
             throw new WebError(402, "A Gemini key or sponsorship is required.");
-        using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
         var lesson = await RequireAsync(sessions, tenant, id, SessionKind.Lesson, ct);
+        await using var lease = await gate.EnterAsync(UploadForms.Library(tenant), ct);
         var metadata = lesson.Metadata.Where(a => !a.Key.EndsWith("_state", StringComparison.Ordinal)).ToDictionary();
         var query = http.Request.Query;
         LessonMeasureRange.Update(metadata,

@@ -41,11 +41,11 @@ internal sealed class UserGeminiKey(UserProfileStore profiles, IUserKeyCipher ci
 }
 
 internal sealed class SponsoredGeminiKey(SponsorshipService sponsorships, SponsorshipStore store,
-    UserGeminiKey keys, StateGate gate, TimeProvider time)
+    UserGeminiKey keys, IStateGate gate, TimeProvider time)
 {
     public async Task<string?> GetAsync(string userId, SponsoredUsage usage, CancellationToken ct)
     {
-        using var lease = await gate.EnterAsync(SponsorshipService.GateKey, ct);
+        await using var lease = await gate.EnterAsync(SponsorshipService.GateKey, ct);
         var record = await sponsorships.ActiveAsync(userId, ct);
         if (record is null || await keys.GetAsync(record.TeacherId, ct) is not { } key)
             return null;

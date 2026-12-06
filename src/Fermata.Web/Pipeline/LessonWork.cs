@@ -6,9 +6,8 @@ using Fermata.Core.Stores;
 namespace Fermata.Web.Pipeline;
 
 internal sealed class LessonWork(SessionManifest session, MasterclassManifest? masterclass, string apiKey,
-    IObjectStorage storage, SessionStore sessions, SseHub hub) : IDisposable
+    IObjectStorage storage, SessionStore sessions, IStateGate gate, ProgressTracker.Run progress) : IDisposable
 {
-    private readonly SemaphoreSlim manifestLock = new(1, 1);
     public SessionManifest Session { get; private set; } = session;
     public MasterclassManifest? Masterclass { get; } = masterclass;
     public string ApiKey { get; } = apiKey;
@@ -43,7 +42,7 @@ internal sealed class LessonWork(SessionManifest session, MasterclassManifest? m
     }, ct);
 
     public void ReportProgress(string stage, string message) =>
-        hub.Publish(Session.Session, new()
+        progress.PublishLocal(new()
         {
             SessionId = Session.Session.SessionId, Stage = stage, Status = StageStatus.Running, Message = message
         });
@@ -55,7 +54,7 @@ internal sealed class LessonWork(SessionManifest session, MasterclassManifest? m
             State = state ?? s.State, Metadata = new Dictionary<string, System.Text.Json.JsonElement>(s.Metadata)
                 { [$"{stage}_state"] = WebHttp.Json(status) }
         }, ct);
-        hub.Publish(Session.Session, new() { SessionId = Session.Session.SessionId, Stage = stage, Status = status });
+        await progress.PublishAsync(new() { SessionId = Session.Session.SessionId, Stage = stage, Status = status }, ct);
     }
 
     public Task AddUsageAsync(IEnumerable<LlmUsageRecord> usage, CancellationToken ct) =>
@@ -63,19 +62,14 @@ internal sealed class LessonWork(SessionManifest session, MasterclassManifest? m
 
     private async Task UpdateAsync(Func<SessionManifest, SessionManifest> update, CancellationToken ct)
     {
-        await manifestLock.WaitAsync(ct);
-        try
-        {
-            var next = update(Session);
-            await sessions.SaveAsync(next, ct);
-            Session = next;
-        }
-        finally { manifestLock.Release(); }
+        var reference = Session.Session;
+        await using var lease = await gate.EnterAsync(PipelineJob.SessionGateKey(reference), ct);
+        var latest = await sessions.LoadAsync(reference, ct)
+            ?? throw new InvalidOperationException("The pipeline session was removed while processing.");
+        var next = update(latest);
+        await sessions.SaveAsync(next, ct);
+        Session = next;
     }
 
-    public void Dispose()
-    {
-        manifestLock.Dispose();
-        Directory.Delete(DirectoryPath, recursive: true);
-    }
+    public void Dispose() => Directory.Delete(DirectoryPath, recursive: true);
 }

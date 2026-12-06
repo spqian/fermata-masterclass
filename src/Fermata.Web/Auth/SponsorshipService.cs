@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Fermata.Web.Auth;
 
 internal sealed class SponsorshipService(SponsorshipStore store, UserProfileStore profiles, SessionCookieService tokens,
-    StateGate gate, TimeProvider time)
+    IStateGate gate, TimeProvider time)
 {
     // Core's document stores don't expose compare-and-swap. Serialize sponsorship writes within this host.
     internal const string GateKey = "sponsorship";
@@ -43,7 +43,7 @@ internal sealed class SponsorshipService(SponsorshipStore store, UserProfileStor
 
     public async Task<SponsorshipRecord> RedeemAsync(string student, string token, CancellationToken ct)
     {
-        using var lease = await gate.EnterAsync(GateKey, ct);
+        await using var lease = await gate.EnterAsync(GateKey, ct);
         var invite = await PreviewAsync(token, ct);
         if (invite.TeacherId == student || await ActiveAsync(student, ct) is not null)
             throw new WebError(409, "You cannot redeem this invite with your current sponsorship.");
@@ -66,7 +66,7 @@ internal sealed class SponsorshipService(SponsorshipStore store, UserProfileStor
 
     public async Task RevokeInviteAsync(string teacher, string inviteId, CancellationToken ct)
     {
-        using var lease = await gate.EnterAsync(GateKey, ct);
+        await using var lease = await gate.EnterAsync(GateKey, ct);
         var invite = WebHttp.Found(await store.LoadInviteAsync(inviteId, ct));
         if (invite.TeacherId != teacher)
             throw new WebError(404, "Invite not found.");
@@ -75,7 +75,7 @@ internal sealed class SponsorshipService(SponsorshipStore store, UserProfileStor
 
     public async Task RevokeStudentAsync(string student, string? teacher, CancellationToken ct)
     {
-        using var lease = await gate.EnterAsync(GateKey, ct);
+        await using var lease = await gate.EnterAsync(GateKey, ct);
         var record = await store.LoadRecordAsync(student, ct);
         if (teacher is not null && record?.TeacherId != teacher)
             throw new WebError(404, "Student not found.");
