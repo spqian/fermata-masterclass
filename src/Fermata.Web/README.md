@@ -11,6 +11,10 @@ is unset. Re-enter any Gemini key saved with an earlier, incompatible secret.
 For deployment, set `MASTERCLASS_SESSION_SECRET` (at least 32 bytes, high
 entropy, persistent), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and
 `GOOGLE_REDIRECT_URI` (the public HTTPS `/auth/callback` registered with Google).
+Its origin is canonical: GET/HEAD requests on `www.` redirect there permanently,
+and sign-in started on any other host redirects there before setting an OAuth
+cookie. Session and OAuth cookies remain host-only. Refreshing the callback with
+an existing session and a missing or expired OAuth flow returns to `/`.
 Optionally set `MASTERCLASS_USER_KEY_ENCRYPTION_KEY` to a separate base64
 32-byte key; otherwise encryption uses a purpose-derived key from the session
 secret. Keep the key stable to retain access to stored user credentials. Do not

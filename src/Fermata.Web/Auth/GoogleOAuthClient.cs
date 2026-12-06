@@ -14,6 +14,12 @@ public sealed class GoogleOAuthClient(HttpClient client, AuthOptions options, Se
     public string Begin(HttpContext http, string? returnTo)
     {
         EnsureConfigured();
+        if (options.CallbackUri is { } callbackUri &&
+            !string.Equals(http.Request.Host.Host, callbackUri.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            var login = $"{callbackUri.GetLeftPart(UriPartial.Authority)}/auth/login";
+            return returnTo is null ? login : QueryHelpers.AddQueryString(login, "return_to", SafeReturn(returnTo));
+        }
         var flow = new OAuthFlow(RandomToken(), RandomToken(), SafeReturn(returnTo), DateTimeOffset.UtcNow.Add(Lifetime));
         cookies.Write(http, FlowCookie, flow, Lifetime);
         return QueryHelpers.AddQueryString(AuthorizeUrl, new Dictionary<string, string?>
@@ -28,7 +34,7 @@ public sealed class GoogleOAuthClient(HttpClient client, AuthOptions options, Se
         string? state, CancellationToken ct)
     {
         EnsureConfigured();
-        var flow = cookies.Read<OAuthFlow>(http.Request.Cookies[FlowCookie], FlowCookie);
+        var flow = ReadFlow(http);
         cookies.Drop(http, FlowCookie);
         if (flow is null || flow.Expires <= DateTimeOffset.UtcNow || state != flow.State || string.IsNullOrEmpty(code))
             throw new WebError(400, "Invalid or expired sign-in request.");
@@ -41,6 +47,14 @@ public sealed class GoogleOAuthClient(HttpClient client, AuthOptions options, Se
             throw new WebError(401, "Google did not verify this identity.");
         return (identity, flow.ReturnTo);
     }
+
+    internal bool HasExpiredFlow(HttpContext http) =>
+        ReadFlow(http) is not { } flow || flow.Expires <= DateTimeOffset.UtcNow;
+
+    internal void DropFlow(HttpContext http) => cookies.Drop(http, FlowCookie);
+
+    private OAuthFlow? ReadFlow(HttpContext http) =>
+        cookies.Read<OAuthFlow>(http.Request.Cookies[FlowCookie], FlowCookie);
 
     private async Task<string> GetTokenAsync(HttpContext http, string code, string verifier, CancellationToken ct)
     {
