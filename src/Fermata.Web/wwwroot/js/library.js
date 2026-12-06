@@ -38,6 +38,8 @@ function renderCard(lesson) {
   ].filter(Boolean).join(" · ");
   const detail = lesson.error_message ?? (lesson.status_bucket === "processing" ? lesson.current_stage_label : null);
   card.progress.replaceChildren(el("span", badge(lesson), { class: `badge ${lesson.status_bucket}` }));
+  if (lesson.visibility === "unlisted" || lesson.visibility === "community")
+    card.progress.append(el("span", lesson.visibility === "unlisted" ? "Unlisted" : "Community", { class: "badge visibility" }));
   if (detail) card.progress.append(el("small", detail));
   return card.article;
 }

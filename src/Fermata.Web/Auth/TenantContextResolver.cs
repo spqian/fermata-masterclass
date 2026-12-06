@@ -4,12 +4,13 @@ namespace Fermata.Web.Auth;
 
 public sealed class TenantContextResolver(SessionCookieService cookies, AuthOptions options)
 {
-    public TenantContext Resolve(HttpContext http)
+    public TenantContext Resolve(HttpContext http) =>
+        TryResolve(http) ?? throw new WebError(401, "Sign in to continue.");
+
+    public TenantContext? TryResolve(HttpContext http)
     {
         var user = cookies.GetUser(http) ?? Fallback(http);
-        if (user is null)
-            throw new WebError(401, "Sign in to continue.");
-        return new(user, user);
+        return user is null ? null : new(user, user);
     }
 
     internal static string Normalize(string id)

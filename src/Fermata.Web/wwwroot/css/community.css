@@ -1,0 +1,24 @@
+.community-page {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.community-page header a { display: inline-flex; align-items: center; }
+.community-page header :is(a, button), .community-page :is(input, select) {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+.community-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+.community-card {
+  display: block;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.community-card h2 { color: var(--gold); }
+.community-card:is(:hover, :focus-visible) { border-color: var(--gold); }
+.community-card time { white-space: nowrap; }
+.community-card .row { font-size: .875rem; }

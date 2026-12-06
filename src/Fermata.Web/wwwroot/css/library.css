@@ -33,6 +33,7 @@
 .lesson-tile h2, .lesson-tile p { margin: 0; }
 .lesson-tile h2 a { display: inline-flex; min-height: 44px; align-items: center; }
 .lesson-tile .badge { margin-inline-end: .4rem; }
+.lesson-tile .visibility { color: var(--ink-soft); background: var(--panel-edge); }
 .lesson-create { max-width: 44rem; }
 .lesson-create .quick-choice { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
 .lesson-create .drop small { display: block; overflow-wrap: anywhere; }
