@@ -16,16 +16,16 @@ internal interface ILessonPipelineStage
 }
 
 internal sealed class LessonPipelineOrchestrator(IEnumerable<ILessonPipelineStage> stages, SessionStore sessions,
-    MasterclassStore pieces, IObjectStorage storage, SseHub hub, IGeminiKeyResolver keys, ModelPreference model)
+    MasterclassStore pieces, IObjectStorage storage, IStateGate gate, IGeminiKeyResolver keys, ModelPreference model)
 {
-    public async Task RunAsync(SessionManifest session, CancellationToken ct)
+    public async Task RunAsync(SessionManifest session, ProgressTracker.Run run, CancellationToken ct)
     {
         var tenant = new TenantContext(session.Session.TenantId, session.Session.UserId);
         var piece = session.MasterclassId is { } id ? await pieces.LoadAsync(tenant, id, ct) : null;
         await model.LoadAsync(tenant.UserId, ct);
         var key = await keys.ReserveLessonAsync(tenant.UserId, ct)
             ?? throw new WebError(402, "Add a Gemini key or redeem a sponsorship in Settings.");
-        using var work = new LessonWork(session, piece, key, storage, sessions, hub);
+        using var work = new LessonWork(session, piece, key, storage, sessions, gate, run);
         foreach (var group in stages.GroupBy(stage => stage.Order).OrderBy(group => group.Key))
             await Task.WhenAll(group.Select(stage => Task.Run(() => RunStageAsync(stage, work, ct), ct)));
     }

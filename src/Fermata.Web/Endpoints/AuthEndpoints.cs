@@ -28,11 +28,11 @@ internal static class AuthEndpoints
     }
 
     private static async Task<IResult> CallbackAsync(HttpContext http, GoogleOAuthClient google,
-        SessionCookieService cookies, UserProfileStore profiles, StateGate gate, string? code, string? state, CancellationToken ct)
+        SessionCookieService cookies, UserProfileStore profiles, IStateGate gate, string? code, string? state, CancellationToken ct)
     {
         var (identity, returnTo) = await google.ExchangeAsync(http, code, state, ct);
         var id = TenantContextResolver.Normalize(identity.Sub);
-        using var lease = await gate.EnterAsync($"profile:{id}", ct);
+        await using var lease = await gate.EnterAsync($"profile:{id}", ct);
         var profile = await profiles.LoadAsync(id, ct) ?? NewProfile(id);
         await profiles.SaveAsync(profile with { Email = identity.Email, DisplayName = identity.Name ?? identity.Email,
             LastLoginAt = DateTimeOffset.UtcNow }, ct);
@@ -41,10 +41,10 @@ internal static class AuthEndpoints
     }
 
     private static async Task<IResult> DevLoginAsync(HttpContext http, SessionCookieService cookies,
-        UserProfileStore profiles, StateGate gate, string? user_id, string? return_to, CancellationToken ct)
+        UserProfileStore profiles, IStateGate gate, string? user_id, string? return_to, CancellationToken ct)
     {
         var id = TenantContextResolver.Normalize(user_id ?? "dev");
-        using var lease = await gate.EnterAsync($"profile:{id}", ct);
+        await using var lease = await gate.EnterAsync($"profile:{id}", ct);
         var profile = await profiles.LoadAsync(id, ct) ?? NewProfile(id);
         await profiles.SaveAsync(profile with { LastLoginAt = DateTimeOffset.UtcNow }, ct);
         cookies.SignIn(http, id);

@@ -5,31 +5,37 @@ using Fermata.Core.Stores;
 
 namespace Fermata.Web.Pipeline;
 
-internal sealed class PipelineSubmission(PipelineJobQueue queue, SseHub hub, SessionStore sessions, IObjectStorage storage)
+internal sealed class PipelineSubmission(IPipelineJobQueue queue, IStateGate gate, SseHub hub, SessionStore sessions,
+    IObjectStorage storage)
 {
     public async Task EnqueueAsync(SessionManifest next, SessionManifest? previous, CancellationToken ct)
     {
-        if (!hub.Begin(next.Session))
+        await using var lease = await gate.EnterAsync(PipelineJob.SessionGateKey(next.Session), ct);
+        var current = await sessions.LoadAsync(next.Session, ct);
+        if (current?.UpdatedAt != previous?.UpdatedAt || hub.IsActive(next.Session) ||
+            queue.IsDurable && current is not null && !PipelineJob.IsTerminal(current.State)
+                && current.Text(PipelineJob.RunIdKey) is not null)
             throw new WebError(409, "This recording is already processing.");
-        var queued = false;
+        PipelineJob job = next.Kind == SessionKind.Lesson ? new LessonJob(next.Session) : new DrillJob(next.Session);
+        if (!queue.IsDurable)
+            hub.Begin(next.Session);
+        var committed = false;
         try
         {
-            await sessions.SaveAsync(next with { State = JobState.Uploaded }, ct);
-            queued = queue.TryEnqueue(next.Kind == SessionKind.Lesson ? new LessonJob(next.Session) : new DrillJob(next.Session));
-            if (queued)
-                return;
-            await RestoreAsync(next, previous, CancellationToken.None);
-            throw new WebError(503, "The processing queue is full. Try again shortly.");
+            // The worker checks this generation under the same gate before it starts.
+            if (!await queue.TryEnqueueAsync(job, ct))
+                throw new WebError(503, "The processing queue is full. Try again shortly.");
+            var metadata = new Dictionary<string, System.Text.Json.JsonElement>(next.Metadata)
+                { [PipelineJob.RunIdKey] = WebHttp.Json(job.RunId) };
+            await sessions.SaveAsync(next with { State = JobState.Uploaded, Metadata = metadata }, ct);
+            committed = true;
         }
         finally
         {
-            if (!queued)
+            if (!committed && !queue.IsDurable)
                 hub.Complete(next.Session);
         }
     }
-
-    private Task RestoreAsync(SessionManifest current, SessionManifest? previous, CancellationToken ct) =>
-        previous is null ? sessions.DeleteAsync(current.Session, ct) : sessions.SaveAsync(previous, ct);
 
     public async Task<SessionManifest> UploadAsync(SessionManifest session, IFormFile file, CancellationToken ct)
     {

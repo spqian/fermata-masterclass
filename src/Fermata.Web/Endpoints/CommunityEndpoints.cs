@@ -72,7 +72,7 @@ internal static class CommunityEndpoints
 
     private static async Task<IResult> VisibilityAsync(string id, VisibilityRequest request, HttpContext http,
         SessionStore sessions, MasterclassStore pieces, ICommunityIndex index, PeerCommentStore peers,
-        UserProfileStore profiles, IObjectStorage storage, StateGate gate, CancellationToken ct)
+        UserProfileStore profiles, IObjectStorage storage, IStateGate gate, CancellationToken ct)
     {
         var tenant = http.Tenant();
         var visibility = request.Visibility switch
@@ -82,7 +82,9 @@ internal static class CommunityEndpoints
             "community" => LessonVisibility.Community,
             _ => throw new WebError(400, "Visibility must be private, unlisted, or community.")
         };
-        using var lease = await gate.EnterAsync(MutationGate, ct);
+        await using var lease = await gate.EnterAsync(MutationGate, ct);
+        await using var sessionLease = await gate.EnterAsync(
+            PipelineJob.SessionGateKey(new(tenant.TenantId, tenant.UserId, id)), ct);
         var lesson = await LessonEndpoints.RequireAsync(sessions, tenant, id, SessionKind.Lesson, ct);
         if (visibility != LessonVisibility.Private && lesson.State != JobState.Ready)
             throw new WebError(409, "Only a ready lesson can be shared.");
@@ -252,13 +254,13 @@ internal static class CommunityEndpoints
 
     private static async Task<IResult> AddPeerCommentAsync(string token, PeerCommentRequest request, HttpContext http,
         ICommunityIndex index, SessionStore sessions, MasterclassStore pieces, PeerCommentStore peers,
-        UserProfileStore profiles, StateGate gate, CancellationToken ct)
+        UserProfileStore profiles, IStateGate gate, CancellationToken ct)
     {
         var tenant = http.Tenant();
         if (string.IsNullOrWhiteSpace(request.Body) || request.Body.Length > 2000
             || request.TimestampSec is { } time && (!double.IsFinite(time) || time < 0) || request.Measure is < 1)
             throw new WebError(400, "Provide a body of 1..2000 characters, a non-negative timestamp, and a positive measure.");
-        using var lease = await gate.EnterAsync(MutationGate, ct);
+        await using var lease = await gate.EnterAsync(MutationGate, ct);
         var shared = await RequireSharedAsync(token, index, sessions, pieces, ct);
         var comment = new PeerComment
         {
@@ -273,10 +275,10 @@ internal static class CommunityEndpoints
 
     private static async Task<IResult> DeletePeerCommentAsync(string token, string commentId, HttpContext http,
         ICommunityIndex index, SessionStore sessions, MasterclassStore pieces, PeerCommentStore peers,
-        StateGate gate, CancellationToken ct)
+        IStateGate gate, CancellationToken ct)
     {
         var tenant = http.Tenant();
-        using var lease = await gate.EnterAsync(MutationGate, ct);
+        await using var lease = await gate.EnterAsync(MutationGate, ct);
         var shared = await RequireSharedAsync(token, index, sessions, pieces, ct);
         var comment = WebHttp.Found(await peers.LoadAsync(token, commentId, ct));
         if (tenant.UserId != comment.AuthorUserId && tenant.UserId != shared.Entry.OwnerUserId)
